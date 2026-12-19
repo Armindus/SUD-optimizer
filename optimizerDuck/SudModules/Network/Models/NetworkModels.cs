@@ -1,0 +1,69 @@
+namespace optimizerDuck.SudModules.Network.Models;
+
+public enum NatTopology
+{
+    DirectPublic,
+    DoubleNat,
+    CarrierGradeNat,
+    DoubleNatAndCgnat,
+    Disconnected,
+}
+
+public sealed record RouteHop(int HopNumber, string? IpAddress, int? LatencyMs);
+
+public sealed record DoubleNatReport(
+    NatTopology Topology,
+    string? PrimaryGateway,
+    string? UpstreamGateway,
+    string? GuidanceKey,
+    IReadOnlyList<RouteHop> Hops
+);
+
+public sealed record DnsProviderPreset(string Name, string Primary, string Secondary);
+
+public sealed record DnsBenchmarkResult(
+    string Label,
+    string ServerIp,
+    double AverageMs,
+    double MaxMs,
+    bool Succeeded
+);
+
+public sealed record DnsUndoPlan(
+    string InterfaceAlias,
+    bool WasDhcp,
+    IReadOnlyList<string> PreviousServers,
+    string UndoCommand
+);
+
+public sealed record WifiStatus(
+    bool HasWifiAdapter,
+    bool IsConnected,
+    string? InterfaceName,
+    string? AdapterDescription,
+    string? Ssid,
+    string? Band,
+    int? Channel,
+    double? ReceiveMbps,
+    double? TransmitMbps,
+    int? SignalPercent,
+    int? RssiDbm,
+    bool IsLikelyUsbAdapter,
+    bool? UsbSelectiveSuspendEnabled
+);
+
+public sealed record LanDevice(
+    string IpAddress,
+    string MacAddress,
+    string Vendor,
+    int? RttMs,
+    bool IsGateway,
+    bool IsLocalMachine
+);
+
+public sealed record RouterFingerprint(
+    string GatewayIp,
+    string? DetectedVendor,
+    string? ModelHint,
+    bool HttpReachable
+);
