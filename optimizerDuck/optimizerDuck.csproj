@@ -76,6 +76,7 @@
     <ItemGroup>
         <EmbeddedResource Include="Resources\Embedded\Icons\blank.ico" />
         <EmbeddedResource Include="Resources\Embedded\PowerPlans\optimizerDuck.pow" />
+        <EmbeddedResource Include="Assets\Sud\sud-logo-report.png" />
     </ItemGroup>
 
     <ItemGroup>
