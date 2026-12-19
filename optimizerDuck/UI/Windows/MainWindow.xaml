@@ -8,6 +8,7 @@
     xmlns:extensions="clr-namespace:optimizerDuck.Common.Extensions"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:pages="clr-namespace:optimizerDuck.UI.Pages"
+    xmlns:sudDiag="clr-namespace:optimizerDuck.SudModules.Diagnostics.Views"
     xmlns:sudNet="clr-namespace:optimizerDuck.SudModules.Network.Views"
     xmlns:sudNvidia="clr-namespace:optimizerDuck.SudModules.Nvidia.Views"
     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
@@ -89,6 +90,12 @@
                     TargetPageType="{x:Type pages:DiskCleanupPage}" />
 
                 <ui:NavigationViewItemSeparator Margin="0,2,0,2" />
+
+                <controls:FilledNavigationViewItem
+                    Content="Diagnóstico &amp; Relatório"
+                    Cursor="Hand"
+                    Icon="{ui:SymbolIcon ShieldCheckmark24}"
+                    TargetPageType="{x:Type sudDiag:DiagnosticsPage}" />
 
                 <controls:FilledNavigationViewItem
                     Content="Rede &amp; Router"

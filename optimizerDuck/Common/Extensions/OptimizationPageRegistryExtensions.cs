@@ -10,6 +10,7 @@ using optimizerDuck.Services.Customize;
 using optimizerDuck.Services.Optimization;
 using optimizerDuck.Services.Revert;
 using optimizerDuck.Services.System;
+using optimizerDuck.SudModules.Diagnostics.Services;
 using optimizerDuck.UI.ViewModels.Optimizer;
 using optimizerDuck.UI.ViewModels.Pages;
 using Wpf.Ui;
@@ -82,7 +83,8 @@ public static class OptimizationPageRegistryExtensions
             sp.GetRequiredService<IContentDialogService>(),
             sp.GetRequiredService<SystemInfoService>(),
             sp.GetRequiredService<ILogger<OptimizationCategoryViewModel>>(),
-            sp.GetRequiredService<IOptionsMonitor<AppSettings>>()
+            sp.GetRequiredService<IOptionsMonitor<AppSettings>>(),
+            sp.GetRequiredService<VisualAppShieldService>()
         );
     }
 }

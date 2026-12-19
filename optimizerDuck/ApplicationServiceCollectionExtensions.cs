@@ -11,6 +11,9 @@ using optimizerDuck.Services.Revert;
 using optimizerDuck.Services.System;
 using optimizerDuck.Services.System.Primitives;
 using optimizerDuck.Services.UI;
+using optimizerDuck.SudModules.Diagnostics.Services;
+using optimizerDuck.SudModules.Diagnostics.ViewModels;
+using optimizerDuck.SudModules.Diagnostics.Views;
 using optimizerDuck.SudModules.Network.Services;
 using optimizerDuck.SudModules.Network.ViewModels;
 using optimizerDuck.SudModules.Network.Views;
@@ -98,6 +101,14 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<NvidiaShaderCacheService>();
         services.AddSingleton<NvidiaPageViewModel>();
         services.AddSingleton<NvidiaPage>();
+
+        // SUD Optimizer modular extensions (Phase 3: Diagnostics & Reports)
+        services.AddSingleton<VisualAppShieldService>();
+        services.AddSingleton<CpuHogRadarService>();
+        services.AddSingleton<SystemHealthScannerService>();
+        services.AddSingleton<DiagnosticReportExporter>();
+        services.AddSingleton<DiagnosticsPageViewModel>();
+        services.AddSingleton<DiagnosticsPage>();
 
         services.AddTransient<LegalDialogViewModel>();
         services.AddTransient<optimizerDuck.UI.Dialogs.LegalDialog>();

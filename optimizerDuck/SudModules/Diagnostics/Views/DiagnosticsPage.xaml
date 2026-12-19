@@ -1,0 +1,637 @@
+<Page
+    x:Class="optimizerDuck.SudModules.Diagnostics.Views.DiagnosticsPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:models="clr-namespace:optimizerDuck.SudModules.Diagnostics.Models"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    xmlns:views="clr-namespace:optimizerDuck.SudModules.Diagnostics.Views"
+    Title="Diagnóstico &amp; Relatório"
+    d:DataContext="{d:DesignInstance views:DiagnosticsPage}"
+    d:DesignHeight="1050"
+    d:DesignWidth="980"
+    ui:Design.Background="Black"
+    ui:Design.Foreground="White"
+    Style="{StaticResource PageRootStyle}"
+    mc:Ignorable="d">
+
+    <Page.Resources>
+        <views:DiagnosticKindLabelConverter x:Key="DiagnosticKindLabelConverter" />
+        <views:DiagnosticFindingSeverityLabelConverter x:Key="DiagnosticFindingSeverityLabelConverter" />
+        <views:DiagnosticVisualAppStatusConverter x:Key="DiagnosticVisualAppStatusConverter" />
+        <views:DiagnosticStringListJoinConverter x:Key="DiagnosticStringListJoinConverter" />
+        <views:DiagnosticDeltaSignConverter x:Key="DiagnosticDeltaSignConverter" />
+    </Page.Resources>
+
+    <ScrollViewer>
+        <StackPanel Margin="0,0,0,24">
+            <!--  Header  -->
+            <Grid Margin="0,0,0,16" ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Margin="0,0,16,0">
+                    <ui:TextBlock Style="{StaticResource PageTitleStyle}" Text="Diagnóstico &amp; Relatório" />
+                    <ui:TextBlock
+                        Style="{StaticResource PageDescriptionStyle}"
+                        Text="Score transparente de saúde (0–100), comparação Antes vs Depois, Radar de CPU reversível, Escudo de Apps Visuais e exportação HTML/Markdown offline." />
+                </StackPanel>
+
+                <WrapPanel
+                    Grid.Column="1"
+                    HorizontalAlignment="Right"
+                    VerticalAlignment="Center"
+                    Orientation="Horizontal">
+                    <ui:Button
+                        Margin="0,0,8,6"
+                        Appearance="Primary"
+                        Command="{Binding ViewModel.RunScanCommand}"
+                        Content="Re-Scan / Medir Depois"
+                        Cursor="Hand"
+                        Icon="{ui:SymbolIcon ArrowClockwise24}"
+                        IsEnabled="{Binding ViewModel.CanRunActions}" />
+
+                    <ui:Button
+                        Margin="0,0,8,6"
+                        Appearance="Secondary"
+                        Command="{Binding ViewModel.StartNewSessionCommand}"
+                        Content="Nova Sessão"
+                        Cursor="Hand"
+                        Icon="{ui:SymbolIcon Play24}"
+                        IsEnabled="{Binding ViewModel.CanRunActions}" />
+
+                    <ui:Button
+                        Margin="0,0,8,6"
+                        Appearance="Secondary"
+                        Command="{Binding ViewModel.ExportReportCommand}"
+                        Content="Exportar HTML/MD"
+                        Cursor="Hand"
+                        Icon="{ui:SymbolIcon Folder24}"
+                        IsEnabled="{Binding ViewModel.CanExportReport}" />
+
+                    <ui:Button
+                        Margin="0,0,0,6"
+                        Appearance="Secondary"
+                        Command="{Binding ViewModel.OpenLastReportCommand}"
+                        Content="Abrir HTML"
+                        Cursor="Hand"
+                        Icon="{ui:SymbolIcon OpenFolder24}"
+                        IsEnabled="{Binding ViewModel.CanOpenLastReport}"
+                        Visibility="{Binding ViewModel.HasLastExportedReport, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                </WrapPanel>
+            </Grid>
+
+            <!--  Status Bar  -->
+            <Grid Margin="0,0,0,16" ColumnDefinitions="*,Auto">
+                <ui:InfoBar
+                    Grid.Column="0"
+                    IsClosable="False"
+                    IsOpen="True"
+                    Message="{Binding ViewModel.StatusMessage}"
+                    Severity="{Binding ViewModel.StatusSeverity}"
+                    Title="Estado" />
+
+                <ui:ProgressRing
+                    Grid.Column="1"
+                    Width="26"
+                    Height="26"
+                    Margin="12,0,0,0"
+                    VerticalAlignment="Center"
+                    IsIndeterminate="True"
+                    Visibility="{Binding ViewModel.IsScanning, Converter={StaticResource BooleanToVisibilityConverter}}" />
+            </Grid>
+
+            <!--  1. Health Score (0-100) & Before / After  -->
+            <ui:TextBlock Style="{StaticResource SectionHeaderStyle}" Text="1. Score de Saúde (0–100) &amp; Antes / Depois" />
+            <ui:Card Margin="0,0,0,12" Padding="18,16">
+                <StackPanel>
+                    <Grid Margin="0,0,0,14" ColumnDefinitions="*,Auto">
+                        <StackPanel Grid.Column="0" Margin="0,0,16,0">
+                            <ui:TextBlock
+                                FontTypography="BodyStrong"
+                                Text="{Binding ViewModel.SessionHeaderSummary}"
+                                TextWrapping="Wrap" />
+                            <ui:TextBlock
+                                Margin="0,4,0,0"
+                                Style="{StaticResource CaptionTextStyle}"
+                                Text="{Binding ViewModel.HardwareSummaryLine}" />
+                        </StackPanel>
+
+                        <Border
+                            Grid.Column="1"
+                            Padding="10,4"
+                            VerticalAlignment="Center"
+                            Background="{DynamicResource CardBackgroundFillColorSecondaryBrush}"
+                            BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                            BorderThickness="1"
+                            CornerRadius="6"
+                            Visibility="{Binding ViewModel.HasSession, Converter={StaticResource BooleanToVisibilityConverter}}">
+                            <ui:TextBlock FontTypography="BodyStrong" Text="{Binding ViewModel.TrafficLightLabel}">
+                                <ui:TextBlock.Style>
+                                    <Style TargetType="ui:TextBlock">
+                                        <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                                        <Style.Triggers>
+                                            <DataTrigger Binding="{Binding ViewModel.ActiveTrafficLight}" Value="{x:Static models:HealthTrafficLight.Green}">
+                                                <Setter Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}" />
+                                            </DataTrigger>
+                                            <DataTrigger Binding="{Binding ViewModel.ActiveTrafficLight}" Value="{x:Static models:HealthTrafficLight.Red}">
+                                                <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                                            </DataTrigger>
+                                        </Style.Triggers>
+                                    </Style>
+                                </ui:TextBlock.Style>
+                            </ui:TextBlock>
+                        </Border>
+                    </Grid>
+
+                    <ui:TextBlock
+                        Style="{StaticResource CaptionTextStyle}"
+                        Text="A primeira leitura grava automaticamente o estado Antes. Depois de aplicar otimizações, clique em 'Re-Scan / Medir Depois' para comparar os ganhos reais."
+                        Visibility="{Binding ViewModel.HasSession, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+
+                    <StackPanel Visibility="{Binding ViewModel.HasSession, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <!--  Score Hero Row  -->
+                        <WrapPanel Margin="0,0,0,14" Orientation="Horizontal">
+                            <Border
+                                MinWidth="150"
+                                Margin="0,0,12,8"
+                                Padding="14,10"
+                                Background="{DynamicResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8">
+                                <StackPanel>
+                                    <ui:TextBlock Style="{StaticResource CaptionTextStyle}" Text="Score Antes" />
+                                    <ui:TextBlock
+                                        Margin="0,2,0,0"
+                                        FontTypography="Title"
+                                        Text="{Binding ViewModel.BeforeScore, StringFormat='{}{0}/100'}" />
+                                </StackPanel>
+                            </Border>
+
+                            <Border
+                                MinWidth="150"
+                                Margin="0,0,12,8"
+                                Padding="14,10"
+                                Background="{DynamicResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Visibility="{Binding ViewModel.HasComparison, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <StackPanel>
+                                    <ui:TextBlock Style="{StaticResource CaptionTextStyle}" Text="Score Depois" />
+                                    <ui:TextBlock
+                                        Margin="0,2,0,0"
+                                        FontTypography="Title"
+                                        Text="{Binding ViewModel.AfterScore, StringFormat='{}{0}/100'}" />
+                                </StackPanel>
+                            </Border>
+
+                            <Border
+                                MinWidth="130"
+                                Margin="0,0,0,8"
+                                Padding="14,10"
+                                Background="{DynamicResource CardBackgroundFillColorSecondaryBrush}"
+                                BorderBrush="{DynamicResource CardStrokeColorDefaultBrush}"
+                                BorderThickness="1"
+                                CornerRadius="8"
+                                Visibility="{Binding ViewModel.HasComparison, Converter={StaticResource BooleanToVisibilityConverter}}">
+                                <StackPanel>
+                                    <ui:TextBlock Style="{StaticResource CaptionTextStyle}" Text="Evolução" />
+                                    <ui:TextBlock
+                                        Margin="0,2,0,0"
+                                        FontTypography="Title"
+                                        Text="{Binding ViewModel.ScoreDeltaDisplay}">
+                                        <ui:TextBlock.Style>
+                                            <Style TargetType="ui:TextBlock">
+                                                <Setter Property="Foreground" Value="{DynamicResource TextFillColorPrimaryBrush}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding ViewModel.ScoreDelta, Converter={StaticResource DiagnosticDeltaSignConverter}}" Value="1">
+                                                        <Setter Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}" />
+                                                    </DataTrigger>
+                                                    <DataTrigger Binding="{Binding ViewModel.ScoreDelta, Converter={StaticResource DiagnosticDeltaSignConverter}}" Value="-1">
+                                                        <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </ui:TextBlock.Style>
+                                    </ui:TextBlock>
+                                </StackPanel>
+                            </Border>
+                        </WrapPanel>
+
+                        <Border
+                            Height="1"
+                            Margin="0,0,0,12"
+                            Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
+
+                        <!--  5-Pillar Breakdown  -->
+                        <ItemsControl ItemsSource="{Binding ViewModel.Pillars}">
+                            <ItemsControl.ItemTemplate>
+                                <DataTemplate DataType="{x:Type models:PillarScore}">
+                                    <StackPanel Margin="0,0,0,10">
+                                        <Grid Margin="0,0,0,4" ColumnDefinitions="*,Auto">
+                                            <ui:TextBlock
+                                                Grid.Column="0"
+                                                FontTypography="Body"
+                                                Text="{Binding DisplayName, Mode=OneWay}" />
+                                            <ui:TextBlock
+                                                Grid.Column="1"
+                                                FontTypography="BodyStrong">
+                                                <Run Text="{Binding Score, Mode=OneWay}" /><Run Text=" / " /><Run Text="{Binding MaxScore, Mode=OneWay}" />
+                                            </ui:TextBlock>
+                                        </Grid>
+                                        <ProgressBar
+                                            Height="6"
+                                            Maximum="{Binding MaxScore, Mode=OneWay}"
+                                            Minimum="0"
+                                            Value="{Binding Score, Mode=OneWay}" />
+                                    </StackPanel>
+                                </DataTemplate>
+                            </ItemsControl.ItemTemplate>
+                        </ItemsControl>
+                    </StackPanel>
+                </StackPanel>
+            </ui:Card>
+
+            <!--  Concrete Metric Deltas (only when Before vs After exists)  -->
+            <ui:Card
+                Margin="0,0,0,16"
+                Padding="16,14"
+                Visibility="{Binding ViewModel.HasMetricDeltas, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <StackPanel>
+                    <ui:TextBlock
+                        Margin="0,0,0,10"
+                        FontTypography="BodyStrong"
+                        Text="Comparação Concreta de Métricas (Antes vs Depois)" />
+
+                    <ItemsControl ItemsSource="{Binding ViewModel.MetricDeltas}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type models:MetricDelta}">
+                                <Grid Margin="0,0,0,8" ColumnDefinitions="2*,*,*,Auto">
+                                    <ui:TextBlock
+                                        Grid.Column="0"
+                                        Margin="0,0,8,0"
+                                        VerticalAlignment="Center"
+                                        FontTypography="BodyStrong"
+                                        Text="{Binding Label, Mode=OneWay}"
+                                        TextWrapping="Wrap" />
+                                    <ui:TextBlock
+                                        Grid.Column="1"
+                                        Margin="0,0,8,0"
+                                        VerticalAlignment="Center"
+                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                        Text="{Binding BeforeValue, Mode=OneWay, StringFormat='Antes: {0}'}"
+                                        TextWrapping="Wrap" />
+                                    <ui:TextBlock
+                                        Grid.Column="2"
+                                        Margin="0,0,8,0"
+                                        VerticalAlignment="Center"
+                                        Text="{Binding AfterValue, Mode=OneWay, StringFormat='Depois: {0}'}"
+                                        TextWrapping="Wrap" />
+                                    <Border
+                                        Grid.Column="3"
+                                        VerticalAlignment="Center"
+                                        Style="{StaticResource SubtlePillStyle}">
+                                        <ui:TextBlock FontTypography="Caption">
+                                            <ui:TextBlock.Style>
+                                                <Style TargetType="ui:TextBlock">
+                                                    <Setter Property="Text" Value="Sem melhoria" />
+                                                    <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                    <Style.Triggers>
+                                                        <DataTrigger Binding="{Binding Improved}" Value="True">
+                                                            <Setter Property="Text" Value="Melhorou" />
+                                                            <Setter Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}" />
+                                                        </DataTrigger>
+                                                    </Style.Triggers>
+                                                </Style>
+                                            </ui:TextBlock.Style>
+                                        </ui:TextBlock>
+                                    </Border>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </ui:Card>
+
+            <!--  2. Findings & Actionable Recommendations  -->
+            <ui:TextBlock Style="{StaticResource SectionHeaderStyle}" Text="2. Problemas Detetados &amp; Ações Recomendadas" />
+            <Grid>
+                <Grid.Style>
+                    <Style TargetType="Grid">
+                        <Setter Property="Visibility" Value="Collapsed" />
+                        <Style.Triggers>
+                            <MultiDataTrigger>
+                                <MultiDataTrigger.Conditions>
+                                    <Condition Binding="{Binding ViewModel.HasSession}" Value="True" />
+                                    <Condition Binding="{Binding ViewModel.HasFindings}" Value="False" />
+                                </MultiDataTrigger.Conditions>
+                                <Setter Property="Visibility" Value="Visible" />
+                            </MultiDataTrigger>
+                        </Style.Triggers>
+                    </Style>
+                </Grid.Style>
+                <ui:Card Margin="0,0,0,16" Padding="16,14">
+                    <StackPanel Orientation="Horizontal">
+                        <ui:SymbolIcon
+                            Margin="0,0,10,0"
+                            VerticalAlignment="Center"
+                            FontSize="22"
+                            Foreground="{DynamicResource SystemFillColorSuccessBrush}"
+                            Symbol="CheckmarkCircle24" />
+                        <StackPanel>
+                            <ui:TextBlock FontTypography="BodyStrong" Text="Nenhum problema crítico ou aviso detetado" />
+                            <ui:TextBlock
+                                Style="{StaticResource CaptionTextStyle}"
+                                Text="Todos os pilares avaliados encontram-se dentro dos parâmetros recomendados." />
+                        </StackPanel>
+                    </StackPanel>
+                </ui:Card>
+            </Grid>
+
+            <ItemsControl
+                Margin="0,0,0,8"
+                ItemsSource="{Binding ViewModel.Findings}"
+                Visibility="{Binding ViewModel.HasFindings, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type models:HealthFinding}">
+                        <ui:Card Margin="0,0,0,8" Padding="16,12">
+                            <Grid ColumnDefinitions="*,Auto">
+                                <StackPanel Grid.Column="0" Margin="0,0,16,0">
+                                    <WrapPanel Margin="0,0,0,6" Orientation="Horizontal">
+                                        <Border Margin="0,0,8,4" Style="{StaticResource SubtlePillStyle}">
+                                            <ui:TextBlock
+                                                FontTypography="Caption"
+                                                Text="{Binding Severity, Converter={StaticResource DiagnosticFindingSeverityLabelConverter}}">
+                                                <ui:TextBlock.Style>
+                                                    <Style TargetType="ui:TextBlock">
+                                                        <Setter Property="Foreground" Value="{DynamicResource SystemFillColorAttentionBrush}" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding Severity}" Value="{x:Static models:FindingSeverity.Warning}">
+                                                                <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                                                            </DataTrigger>
+                                                            <DataTrigger Binding="{Binding Severity}" Value="{x:Static models:FindingSeverity.Critical}">
+                                                                <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCriticalBrush}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </ui:TextBlock.Style>
+                                            </ui:TextBlock>
+                                        </Border>
+
+                                        <Border Margin="0,0,8,4" Style="{StaticResource SubtlePillStyle}">
+                                            <ui:TextBlock
+                                                FontTypography="Caption"
+                                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                Text="{Binding PointsDeducted, Mode=OneWay, StringFormat='-{0} pts'}" />
+                                        </Border>
+
+                                        <ui:TextBlock
+                                            Margin="0,0,0,4"
+                                            VerticalAlignment="Center"
+                                            FontTypography="BodyStrong"
+                                            Text="{Binding Title, Mode=OneWay}"
+                                            TextWrapping="Wrap" />
+                                    </WrapPanel>
+
+                                    <ui:TextBlock
+                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                        Text="{Binding MeasuredValue, Mode=OneWay, StringFormat='Medido: {0}'}"
+                                        TextWrapping="Wrap" />
+                                    <ui:TextBlock
+                                        Margin="0,2,0,0"
+                                        Style="{StaticResource CaptionTextStyle}"
+                                        Text="{Binding ExpectedBenefit, Mode=OneWay, StringFormat='Benefício: {0}'}" />
+                                    <ui:TextBlock
+                                        Margin="0,2,0,0"
+                                        Style="{StaticResource CaptionTextStyle}"
+                                        Text="{Binding RecommendedAction, Mode=OneWay, StringFormat='Ação: {0}'}" />
+                                </StackPanel>
+
+                                <ui:Button
+                                    Grid.Column="1"
+                                    VerticalAlignment="Center"
+                                    Appearance="Secondary"
+                                    Command="{Binding DataContext.ViewModel.NavigateToFindingCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                    CommandParameter="{Binding}"
+                                    Content="Ir para correção"
+                                    Cursor="Hand"
+                                    Icon="{ui:SymbolIcon Flash24}">
+                                    <ui:Button.Style>
+                                        <Style BasedOn="{StaticResource DefaultUiButtonStyle}" TargetType="ui:Button">
+                                            <Setter Property="Visibility" Value="Visible" />
+                                            <Style.Triggers>
+                                                <DataTrigger Binding="{Binding TargetPage}" Value="{x:Static models:DiagnosticActionTarget.None}">
+                                                    <Setter Property="Visibility" Value="Collapsed" />
+                                                </DataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </ui:Button.Style>
+                                </ui:Button>
+                            </Grid>
+                        </ui:Card>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+
+            <!--  3. Reversible CPU Hog Radar  -->
+            <StackPanel x:Name="CpuRadarSection">
+                <ui:TextBlock
+                    Margin="0,8,0,5"
+                    Style="{StaticResource SectionHeaderStyle}"
+                    Text="3. Radar de Processos CPU &amp; Serviços (Reversível)" />
+
+            <ui:Card
+                Margin="0,0,0,16"
+                Padding="16,14"
+                Visibility="{Binding ViewModel.HasCpuHogs, Converter={StaticResource InverseBooleanToVisibilityConverter}}">
+                <ui:TextBlock
+                    Style="{StaticResource CaptionTextStyle}"
+                    Text="Nenhum serviço ou tarefa do catálogo de consumo de CPU detetado neste computador." />
+            </ui:Card>
+
+            <ItemsControl
+                Margin="0,0,0,8"
+                ItemsSource="{Binding ViewModel.CpuHogs}"
+                Visibility="{Binding ViewModel.HasCpuHogs, Converter={StaticResource BooleanToVisibilityConverter}}">
+                <ItemsControl.ItemTemplate>
+                    <DataTemplate DataType="{x:Type models:CpuHogItem}">
+                        <ui:CardControl Margin="0,0,0,8" Icon="{ui:SymbolIcon DeveloperBoard24}">
+                            <ui:CardControl.Header>
+                                <StackPanel Margin="0,0,12,0">
+                                    <WrapPanel Orientation="Horizontal">
+                                        <ui:TextBlock
+                                            Margin="0,0,8,2"
+                                            FontTypography="BodyStrong"
+                                            Text="{Binding DisplayName, Mode=OneWay}"
+                                            TextWrapping="Wrap" />
+                                        <Border Margin="0,0,6,2" Style="{StaticResource SubtlePillStyle}">
+                                            <ui:TextBlock
+                                                FontTypography="Caption"
+                                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                Text="{Binding Category, Mode=OneWay}" />
+                                        </Border>
+                                        <Border Margin="0,0,6,2" Style="{StaticResource SubtlePillStyle}">
+                                            <ui:TextBlock
+                                                FontTypography="Caption"
+                                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                                Text="{Binding Kind, Converter={StaticResource DiagnosticKindLabelConverter}}" />
+                                        </Border>
+                                        <Border Margin="0,0,0,2" Style="{StaticResource SubtlePillStyle}">
+                                            <ui:TextBlock FontTypography="Caption">
+                                                <ui:TextBlock.Style>
+                                                    <Style TargetType="ui:TextBlock">
+                                                        <Setter Property="Text" Value="Desativado" />
+                                                        <Setter Property="Foreground" Value="{DynamicResource SystemFillColorSuccessBrush}" />
+                                                        <Style.Triggers>
+                                                            <DataTrigger Binding="{Binding IsActive}" Value="True">
+                                                                <Setter Property="Text" Value="Ativo" />
+                                                                <Setter Property="Foreground" Value="{DynamicResource SystemFillColorCautionBrush}" />
+                                                            </DataTrigger>
+                                                        </Style.Triggers>
+                                                    </Style>
+                                                </ui:TextBlock.Style>
+                                            </ui:TextBlock>
+                                        </Border>
+                                    </WrapPanel>
+
+                                    <ui:TextBlock
+                                        Margin="0,4,0,0"
+                                        Style="{StaticResource CaptionTextStyle}"
+                                        Text="{Binding Reason, Mode=OneWay}" />
+                                </StackPanel>
+                            </ui:CardControl.Header>
+
+                            <StackPanel VerticalAlignment="Center" Orientation="Horizontal">
+                                <ui:Button
+                                    Margin="0,0,8,0"
+                                    Appearance="Secondary"
+                                    Command="{Binding DataContext.ViewModel.DisableCpuHogCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                    CommandParameter="{Binding}"
+                                    Content="Desativar (Reversível)"
+                                    Cursor="Hand">
+                                    <ui:Button.Style>
+                                        <Style BasedOn="{StaticResource DefaultUiButtonStyle}" TargetType="ui:Button">
+                                            <Setter Property="IsEnabled" Value="False" />
+                                            <Style.Triggers>
+                                                <MultiDataTrigger>
+                                                    <MultiDataTrigger.Conditions>
+                                                        <Condition Binding="{Binding IsActive}" Value="True" />
+                                                        <Condition Binding="{Binding DataContext.ViewModel.CanRunActions, RelativeSource={RelativeSource AncestorType=Page}}" Value="True" />
+                                                    </MultiDataTrigger.Conditions>
+                                                    <Setter Property="IsEnabled" Value="True" />
+                                                </MultiDataTrigger>
+                                            </Style.Triggers>
+                                        </Style>
+                                    </ui:Button.Style>
+                                </ui:Button>
+
+                                <ui:Button
+                                    Appearance="Secondary"
+                                    Command="{Binding DataContext.ViewModel.RevertCpuHogCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                    CommandParameter="{Binding}"
+                                    Content="Reverter"
+                                    Cursor="Hand"
+                                    Icon="{ui:SymbolIcon ArrowUndo24}"
+                                    IsEnabled="{Binding DataContext.ViewModel.CanRunActions, RelativeSource={RelativeSource AncestorType=Page}}"
+                                    Visibility="{Binding HasUndoBaseline, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                            </StackPanel>
+                        </ui:CardControl>
+                    </DataTemplate>
+                </ItemsControl.ItemTemplate>
+            </ItemsControl>
+            </StackPanel>
+
+            <!--  4. Visual App Shield & Duplicate Applications  -->
+            <ui:TextBlock
+                Margin="0,8,0,5"
+                Style="{StaticResource SectionHeaderStyle}"
+                Text="4. Escudo de Apps Visuais &amp; Aplicações Duplicadas" />
+
+            <ui:Card Margin="0,0,0,12" Padding="16,14">
+                <StackPanel>
+                    <StackPanel Margin="0,0,0,8" Orientation="Horizontal">
+                        <ui:SymbolIcon
+                            Margin="0,0,8,0"
+                            VerticalAlignment="Center"
+                            FontSize="18"
+                            Foreground="{DynamicResource SystemFillColorSuccessBrush}"
+                            Symbol="ShieldCheckmark24" />
+                        <ui:TextBlock FontTypography="BodyStrong" Text="Apps Visuais Protegidos pelo Escudo" />
+                    </StackPanel>
+
+                    <ui:TextBlock
+                        Style="{StaticResource CaptionTextStyle}"
+                        Text="Nenhum app de personalização visual monitorizado foi detetado neste computador."
+                        Visibility="{Binding ViewModel.HasVisualApps, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+
+                    <ItemsControl
+                        ItemsSource="{Binding ViewModel.VisualApps}"
+                        Visibility="{Binding ViewModel.HasVisualApps, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type models:VisualAppMatch}">
+                                <Grid Margin="0,0,0,8" ColumnDefinitions="*,Auto">
+                                    <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                                        <ui:TextBlock FontTypography="BodyStrong" Text="{Binding AppName, Mode=OneWay}" />
+                                        <ui:TextBlock
+                                            Style="{StaticResource CaptionTextStyle}"
+                                            Text="{Binding ImpactSummary, Mode=OneWay}" />
+                                    </StackPanel>
+
+                                    <Border
+                                        Grid.Column="1"
+                                        VerticalAlignment="Center"
+                                        Style="{StaticResource SubtlePillStyle}">
+                                        <ui:TextBlock
+                                            FontTypography="Caption"
+                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                            Text="{Binding Converter={StaticResource DiagnosticVisualAppStatusConverter}}" />
+                                    </Border>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </ui:Card>
+
+            <ui:Card Padding="16,14">
+                <StackPanel>
+                    <StackPanel Margin="0,0,0,8" Orientation="Horizontal">
+                        <ui:SymbolIcon
+                            Margin="0,0,8,0"
+                            VerticalAlignment="Center"
+                            FontSize="18"
+                            Foreground="{DynamicResource SystemFillColorCautionBrush}"
+                            Symbol="Warning24" />
+                        <ui:TextBlock FontTypography="BodyStrong" Text="Aplicações Duplicadas ou em Conflito" />
+                    </StackPanel>
+
+                    <ui:TextBlock
+                        Style="{StaticResource CaptionTextStyle}"
+                        Text="Nenhum grupo de aplicações duplicadas ou em conflito (ex.: múltiplos antivírus ou suítes RGB) detetado."
+                        Visibility="{Binding ViewModel.HasDuplicateApps, Converter={StaticResource InverseBooleanToVisibilityConverter}}" />
+
+                    <ItemsControl
+                        ItemsSource="{Binding ViewModel.DuplicateApps}"
+                        Visibility="{Binding ViewModel.HasDuplicateApps, Converter={StaticResource BooleanToVisibilityConverter}}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type models:DuplicateAppGroup}">
+                                <StackPanel Margin="0,0,0,10">
+                                    <ui:TextBlock FontTypography="BodyStrong" Text="{Binding FamilyName, Mode=OneWay}" />
+                                    <ui:TextBlock
+                                        Margin="0,2,0,0"
+                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                        Text="{Binding InstalledVersions, Converter={StaticResource DiagnosticStringListJoinConverter}}"
+                                        TextWrapping="Wrap" />
+                                    <ui:TextBlock
+                                        Margin="0,2,0,0"
+                                        Style="{StaticResource CaptionTextStyle}"
+                                        Text="{Binding Recommendation, Mode=OneWay}" />
+                                </StackPanel>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </ui:Card>
+        </StackPanel>
+    </ScrollViewer>
+</Page>
