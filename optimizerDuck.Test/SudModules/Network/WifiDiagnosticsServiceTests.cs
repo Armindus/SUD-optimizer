@@ -1,3 +1,4 @@
+using optimizerDuck.SudModules.Network.Models;
 using optimizerDuck.SudModules.Network.Services;
 
 namespace optimizerDuck.Test.SudModules.Network;
@@ -167,5 +168,35 @@ public class WifiDiagnosticsServiceTests
         Assert.Equal("Wi-Fi 2", status.InterfaceName);
         Assert.Equal("TP-Link_89FF_5G", status.Ssid);
         Assert.True(status.IsLikelyUsbAdapter);
+    }
+
+    [Theory]
+    [InlineData("0x00000000", WifiPowerSavingMode.MaximumPerformance)]
+    [InlineData("0x00000001", WifiPowerSavingMode.LowPowerSaving)]
+    [InlineData("0x00000002", WifiPowerSavingMode.MediumPowerSaving)]
+    [InlineData("0x00000003", WifiPowerSavingMode.MaximumPowerSaving)]
+    public void ParseWifiPowerSavingMode_HexValues0To3_MapsCorrectEnum(
+        string hexIndex,
+        WifiPowerSavingMode expected
+    )
+    {
+        var sample = $"""
+              Power Setting GUID: 12bbebe6-58d6-4636-95bb-3217ef867c1a  (Power Saving Mode)
+                Current AC Power Setting Index: {hexIndex}
+                Current DC Power Setting Index: {hexIndex}
+            """;
+
+        var parsed = WifiDiagnosticsService.ParseWifiPowerSavingMode(sample);
+
+        Assert.Equal(expected, parsed);
+    }
+
+    [Theory]
+    [InlineData("")]
+    [InlineData("invalid output")]
+    [InlineData("Current AC Power Setting Index: 0x00000009")]
+    public void ParseWifiPowerSavingMode_UnsupportedOrEmptyOutput_ReturnsNull(string sample)
+    {
+        Assert.Null(WifiDiagnosticsService.ParseWifiPowerSavingMode(sample));
     }
 }

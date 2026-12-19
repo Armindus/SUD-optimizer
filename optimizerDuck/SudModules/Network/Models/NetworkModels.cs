@@ -50,6 +50,14 @@ public sealed record NetworkAdapterCandidate(
     bool IsWireless
 );
 
+public enum WifiPowerSavingMode
+{
+    MaximumPerformance = 0,
+    LowPowerSaving = 1,
+    MediumPowerSaving = 2,
+    MaximumPowerSaving = 3,
+}
+
 public sealed record WifiStatus(
     bool HasWifiAdapter,
     bool IsConnected,
@@ -63,7 +71,8 @@ public sealed record WifiStatus(
     int? SignalPercent,
     int? RssiDbm,
     bool IsLikelyUsbAdapter,
-    bool? UsbSelectiveSuspendEnabled
+    bool? UsbSelectiveSuspendEnabled,
+    WifiPowerSavingMode? WifiPowerSavingMode = null
 );
 
 public sealed record LanDevice(

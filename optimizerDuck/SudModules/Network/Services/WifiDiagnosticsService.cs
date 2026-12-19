@@ -10,6 +10,8 @@ public sealed partial class WifiDiagnosticsService
 {
     private const string UsbSubgroupGuid = "2a737441-1930-4402-8d77-b2bebba308a3";
     private const string UsbSelectiveSuspendGuid = "48e6b7a6-50f5-4782-a5d4-53bb8f07e226";
+    private const string WirelessSubgroupGuid = "19cbb8fa-5279-450e-9fac-8a3d5fedd0c1";
+    private const string WirelessPowerSavingGuid = "12bbebe6-58d6-4636-95bb-3217ef867c1a";
 
     static WifiDiagnosticsService()
     {
@@ -18,11 +20,12 @@ public sealed partial class WifiDiagnosticsService
 
     public static WifiStatus ParseNetshInterfaces(
         string? output,
-        bool? usbSelectiveSuspendEnabled = null
+        bool? usbSelectiveSuspendEnabled = null,
+        WifiPowerSavingMode? wifiPowerSavingMode = null
     )
     {
         if (string.IsNullOrWhiteSpace(output))
-            return EmptyWifiStatus(usbSelectiveSuspendEnabled);
+            return EmptyWifiStatus(usbSelectiveSuspendEnabled, wifiPowerSavingMode);
 
         var parsedInterfaces = new List<WifiStatus>();
         string? name = null;
@@ -67,7 +70,8 @@ public sealed partial class WifiDiagnosticsService
                     SignalPercent: signal,
                     RssiDbm: rssi,
                     IsLikelyUsbAdapter: isLikelyUsb,
-                    UsbSelectiveSuspendEnabled: usbSelectiveSuspendEnabled
+                    UsbSelectiveSuspendEnabled: usbSelectiveSuspendEnabled,
+                    WifiPowerSavingMode: wifiPowerSavingMode
                 )
             );
         }
@@ -146,12 +150,12 @@ public sealed partial class WifiDiagnosticsService
         FlushCurrent();
 
         if (parsedInterfaces.Count == 0)
-            return EmptyWifiStatus(usbSelectiveSuspendEnabled);
+            return EmptyWifiStatus(usbSelectiveSuspendEnabled, wifiPowerSavingMode);
 
         return parsedInterfaces.FirstOrDefault(i => i.IsConnected) ?? parsedInterfaces[0];
     }
 
-    public static bool? ParseUsbSuspendActive(string? powercfgOutput)
+    public static int? ParsePowerSettingHexIndex(string? powercfgOutput)
     {
         if (string.IsNullOrWhiteSpace(powercfgOutput))
             return null;
@@ -175,44 +179,85 @@ public sealed partial class WifiDiagnosticsService
             return null;
         }
 
-        return val != 0;
+        return val;
     }
+
+    public static bool? ParseUsbSuspendActive(string? powercfgOutput) =>
+        ParsePowerSettingHexIndex(powercfgOutput) is { } val ? val != 0 : null;
+
+    public static WifiPowerSavingMode? ParseWifiPowerSavingMode(string? powercfgOutput) =>
+        ParsePowerSettingHexIndex(powercfgOutput) is >= 0 and <= 3 and var val
+            ? (WifiPowerSavingMode)val
+            : null;
 
     public async Task<WifiStatus> GetCurrentStatusAsync(
         CancellationToken cancellationToken = default
     )
     {
         var netshTask = RunProcessCaptureAsync("netsh.exe", "wlan show interfaces", cancellationToken);
-        var powerTask = RunProcessCaptureAsync(
+        var usbPowerTask = RunProcessCaptureAsync(
             "powercfg.exe",
             $"/q SCHEME_CURRENT {UsbSubgroupGuid} {UsbSelectiveSuspendGuid}",
             cancellationToken
         );
+        var wifiPowerTask = RunProcessCaptureAsync(
+            "powercfg.exe",
+            $"/q SCHEME_CURRENT {WirelessSubgroupGuid} {WirelessPowerSavingGuid}",
+            cancellationToken
+        );
 
-        await Task.WhenAll(netshTask, powerTask).ConfigureAwait(false);
+        await Task.WhenAll(netshTask, usbPowerTask, wifiPowerTask).ConfigureAwait(false);
 
         var (_, netshOut, _) = await netshTask.ConfigureAwait(false);
-        var (_, powerOut, _) = await powerTask.ConfigureAwait(false);
+        var (_, usbOut, _) = await usbPowerTask.ConfigureAwait(false);
+        var (_, wifiOut, _) = await wifiPowerTask.ConfigureAwait(false);
 
-        var usbSuspend = ParseUsbSuspendActive(powerOut);
-        return ParseNetshInterfaces(netshOut, usbSuspend);
+        var usbSuspend = ParseUsbSuspendActive(usbOut);
+        var wifiPowerMode = ParseWifiPowerSavingMode(wifiOut);
+        return ParseNetshInterfaces(netshOut, usbSuspend, wifiPowerMode);
     }
 
     public async Task<bool> SetUsbSelectiveSuspendAsync(
         bool enabled,
         CancellationToken cancellationToken = default
+    ) =>
+        await SetPowerSettingIndexAsync(
+                UsbSubgroupGuid,
+                UsbSelectiveSuspendGuid,
+                enabled ? 1 : 0,
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+
+    public async Task<bool> SetWifiPowerSavingModeAsync(
+        WifiPowerSavingMode mode,
+        CancellationToken cancellationToken = default
+    ) =>
+        await SetPowerSettingIndexAsync(
+                WirelessSubgroupGuid,
+                WirelessPowerSavingGuid,
+                (int)mode,
+                cancellationToken
+            )
+            .ConfigureAwait(false);
+
+    private static async Task<bool> SetPowerSettingIndexAsync(
+        string subgroupGuid,
+        string settingGuid,
+        int valueIndex,
+        CancellationToken cancellationToken
     )
     {
-        var value = enabled ? "1" : "0";
+        var value = valueIndex.ToString(CultureInfo.InvariantCulture);
         var (acCode, _, _) = await RunProcessCaptureAsync(
                 "powercfg.exe",
-                $"/setacvalueindex SCHEME_CURRENT {UsbSubgroupGuid} {UsbSelectiveSuspendGuid} {value}",
+                $"/setacvalueindex SCHEME_CURRENT {subgroupGuid} {settingGuid} {value}",
                 cancellationToken
             )
             .ConfigureAwait(false);
         var (dcCode, _, _) = await RunProcessCaptureAsync(
                 "powercfg.exe",
-                $"/setdcvalueindex SCHEME_CURRENT {UsbSubgroupGuid} {UsbSelectiveSuspendGuid} {value}",
+                $"/setdcvalueindex SCHEME_CURRENT {subgroupGuid} {settingGuid} {value}",
                 cancellationToken
             )
             .ConfigureAwait(false);
@@ -226,7 +271,10 @@ public sealed partial class WifiDiagnosticsService
         return acCode == 0 && dcCode == 0 && activeCode == 0;
     }
 
-    private static WifiStatus EmptyWifiStatus(bool? usbSuspend) =>
+    private static WifiStatus EmptyWifiStatus(
+        bool? usbSuspend,
+        WifiPowerSavingMode? wifiPowerMode
+    ) =>
         new(
             HasWifiAdapter: false,
             IsConnected: false,
@@ -240,7 +288,8 @@ public sealed partial class WifiDiagnosticsService
             SignalPercent: null,
             RssiDbm: null,
             IsLikelyUsbAdapter: false,
-            UsbSelectiveSuspendEnabled: usbSuspend
+            UsbSelectiveSuspendEnabled: usbSuspend,
+            WifiPowerSavingMode: wifiPowerMode
         );
 
     private static bool MatchesAny(string key, params string[] candidates)
