@@ -73,7 +73,7 @@
                         Command="{Binding ViewModel.ToggleUsbSelectiveSuspendCommand}"
                         Cursor="Hand"
                         IsChecked="{Binding ViewModel.UsbSelectiveSuspendEnabled, Mode=OneWay}"
-                        IsEnabled="{Binding ViewModel.CanRunActions}"
+                        IsEnabled="{Binding ViewModel.CanToggleUsbSuspend}"
                         OffContent="Desativada (Ideal)"
                         OnContent="Ativada" />
                 </StackPanel>
@@ -124,11 +124,11 @@
                                         Text="{Binding ServerIp}" />
                                     <ui:TextBlock
                                         Grid.Column="2"
-                                        Text="{Binding AverageMs, StringFormat='Média: {0:0.0} ms'}" />
+                                        Text="{Binding AverageDisplay}" />
                                     <ui:TextBlock
                                         Grid.Column="3"
                                         Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                        Text="{Binding MaxMs, StringFormat='Pico: {0:0.0} ms'}" />
+                                        Text="{Binding MaxDisplay}" />
                                 </Grid>
                             </DataTemplate>
                         </ItemsControl.ItemTemplate>
@@ -149,7 +149,7 @@
                                     Command="{Binding DataContext.ViewModel.ApplyDnsPresetCommand, RelativeSource={RelativeSource AncestorType=Page}}"
                                     CommandParameter="{Binding}"
                                     Cursor="Hand"
-                                    IsEnabled="{Binding DataContext.ViewModel.CanRunActions, RelativeSource={RelativeSource AncestorType=Page}}">
+                                    IsEnabled="{Binding DataContext.ViewModel.CanApplyDns, RelativeSource={RelativeSource AncestorType=Page}}">
                                     <StackPanel Orientation="Horizontal">
                                         <ui:TextBlock FontTypography="BodyStrong" Text="{Binding Name}" />
                                         <ui:TextBlock

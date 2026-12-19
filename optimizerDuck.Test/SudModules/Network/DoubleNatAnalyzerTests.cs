@@ -85,6 +85,23 @@ public class DoubleNatAnalyzerTests
     }
 
     [Fact]
+    public void Analyze_GatewayOnlyThenTimeouts_ReturnsDisconnectedNotDirectPublic()
+    {
+        var hops = new RouteHop[]
+        {
+            new(1, "192.168.1.1", 1),
+            new(2, null, null),
+            new(3, null, null),
+        };
+
+        var report = DoubleNatAnalyzer.Analyze(hops);
+
+        Assert.Equal(NatTopology.Disconnected, report.Topology);
+        Assert.Equal("192.168.1.1", report.PrimaryGateway);
+        Assert.Equal("DoubleNat.WanUnreachable", report.GuidanceKey);
+    }
+
+    [Fact]
     public void IpClassifiers_DistinguishRfc1918CgnatAndPublic()
     {
         Assert.True(DoubleNatAnalyzer.IsPrivateRfc1918("10.180.214.66"));

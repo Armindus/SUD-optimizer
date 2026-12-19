@@ -27,13 +27,27 @@ public sealed record DnsBenchmarkResult(
     double AverageMs,
     double MaxMs,
     bool Succeeded
-);
+)
+{
+    public string AverageDisplay => Succeeded ? $"Média: {AverageMs:0.0} ms" : "Sem resposta";
+    public string MaxDisplay => Succeeded ? $"Pico: {MaxMs:0.0} ms" : "—";
+}
 
 public sealed record DnsUndoPlan(
     string InterfaceAlias,
     bool WasDhcp,
     IReadOnlyList<string> PreviousServers,
     string UndoCommand
+);
+
+public sealed record NetworkAdapterCandidate(
+    string Name,
+    string Description,
+    string? IPv4Address,
+    string? SubnetMask,
+    string? IPv4Gateway,
+    long SpeedBps,
+    bool IsWireless
 );
 
 public sealed record WifiStatus(

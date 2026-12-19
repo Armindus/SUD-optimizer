@@ -23,10 +23,16 @@ public sealed partial class NetworkPageViewModel(
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanRunActions))]
+    [NotifyPropertyChangedFor(nameof(CanApplyDns))]
+    [NotifyPropertyChangedFor(nameof(CanRevertDns))]
+    [NotifyPropertyChangedFor(nameof(CanToggleUsbSuspend))]
     private bool _isScanning;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanRunActions))]
+    [NotifyPropertyChangedFor(nameof(CanApplyDns))]
+    [NotifyPropertyChangedFor(nameof(CanRevertDns))]
+    [NotifyPropertyChangedFor(nameof(CanToggleUsbSuspend))]
     private bool _isApplyingChange;
 
     [ObservableProperty]
@@ -42,7 +48,11 @@ public sealed partial class NetworkPageViewModel(
     private RouterFingerprint? _routerFingerprint;
 
     [ObservableProperty]
-    private string _activeInterfaceAlias = "Wi-Fi";
+    [NotifyPropertyChangedFor(nameof(CanApplyDns))]
+    private bool _hasActiveInterface;
+
+    [ObservableProperty]
+    private string _activeInterfaceAlias = "Nenhuma interface ativa";
 
     [ObservableProperty]
     private string _activeDnsSummary = "—";
@@ -66,6 +76,7 @@ public sealed partial class NetworkPageViewModel(
     private bool _usbSelectiveSuspendEnabled;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanToggleUsbSuspend))]
     private bool _hasUsbSuspendInfo;
 
     [ObservableProperty]
@@ -77,7 +88,9 @@ public sealed partial class NetworkPageViewModel(
     public IReadOnlyList<DnsProviderPreset> DnsPresets => DnsBenchmarkService.DefaultPresets;
 
     public bool CanRunActions => !IsScanning && !IsApplyingChange;
+    public bool CanApplyDns => HasActiveInterface && CanRunActions;
     public bool CanRevertDns => LastDnsUndoPlan is not null && CanRunActions;
+    public bool CanToggleUsbSuspend => HasUsbSuspendInfo && CanRunActions;
 
     protected override async Task InitializeOnceAsync()
     {
@@ -107,8 +120,17 @@ public sealed partial class NetworkPageViewModel(
         try
         {
             var (ifaceAlias, currentDns) = DnsBenchmarkService.GetActiveIpv4Dns();
-            ActiveInterfaceAlias = ifaceAlias ?? "Wi-Fi";
+            HasActiveInterface = !string.IsNullOrWhiteSpace(ifaceAlias);
+            ActiveInterfaceAlias = HasActiveInterface ? ifaceAlias! : "Nenhuma interface ativa";
             ActiveDnsSummary = currentDns.Count > 0 ? string.Join(", ", currentDns) : "Automático / Nenhum";
+
+            if (HasActiveInterface)
+            {
+                LastDnsUndoPlan = DnsBenchmarkService.LoadPersistedUndoPlan(
+                    DnsBenchmarkService.DefaultUndoStorePath,
+                    ActiveInterfaceAlias
+                );
+            }
 
             var (localIp, subnetMask, gatewayIp) = LanScannerService.GetActiveIpv4Context();
 
@@ -162,7 +184,7 @@ public sealed partial class NetworkPageViewModel(
     [RelayCommand]
     private async Task ApplyDnsPresetAsync(DnsProviderPreset? preset)
     {
-        if (preset is null || IsApplyingChange)
+        if (preset is null || !HasActiveInterface || IsApplyingChange)
             return;
 
         IsApplyingChange = true;
@@ -209,15 +231,16 @@ public sealed partial class NetworkPageViewModel(
             return;
 
         IsApplyingChange = true;
+        var planToRevert = LastDnsUndoPlan;
         try
         {
-            var ok = await dnsBenchmarkService.RevertDnsAsync(LastDnsUndoPlan, CancellationToken.None);
+            var ok = await dnsBenchmarkService.RevertDnsAsync(planToRevert, CancellationToken.None);
             if (ok)
             {
                 LastDnsUndoPlan = null;
                 snackbarService.Show(
                     "DNS Revertido",
-                    $"Configuração DNS anterior restaurada em '{ActiveInterfaceAlias}'.",
+                    $"Configuração DNS anterior restaurada em '{planToRevert.InterfaceAlias}'.",
                     ControlAppearance.Info,
                     new SymbolIcon(SymbolRegular.ArrowUndo24),
                     TimeSpan.FromSeconds(4)
@@ -227,7 +250,14 @@ public sealed partial class NetworkPageViewModel(
         }
         catch (Exception ex)
         {
-            logger.LogError(ex, "Failed to revert DNS.");
+            logger.LogError(ex, "Failed to revert DNS on {InterfaceAlias}.", planToRevert.InterfaceAlias);
+            snackbarService.Show(
+                "Erro ao reverter DNS",
+                ex.Message,
+                ControlAppearance.Danger,
+                new SymbolIcon(SymbolRegular.ErrorCircle24),
+                TimeSpan.FromSeconds(6)
+            );
         }
         finally
         {
@@ -238,7 +268,7 @@ public sealed partial class NetworkPageViewModel(
     [RelayCommand]
     private async Task ToggleUsbSelectiveSuspendAsync()
     {
-        if (IsApplyingChange)
+        if (!HasUsbSuspendInfo || IsApplyingChange)
             return;
 
         IsApplyingChange = true;
@@ -263,10 +293,29 @@ public sealed partial class NetworkPageViewModel(
                     TimeSpan.FromSeconds(4)
                 );
             }
+            else
+            {
+                OnPropertyChanged(nameof(UsbSelectiveSuspendEnabled));
+                snackbarService.Show(
+                    "Erro na Suspensão Seletiva USB",
+                    "Não foi possível alterar a definição de energia USB (verifique privilégios de Administrador).",
+                    ControlAppearance.Danger,
+                    new SymbolIcon(SymbolRegular.ErrorCircle24),
+                    TimeSpan.FromSeconds(6)
+                );
+            }
         }
         catch (Exception ex)
         {
+            OnPropertyChanged(nameof(UsbSelectiveSuspendEnabled));
             logger.LogError(ex, "Failed to toggle USB selective suspend.");
+            snackbarService.Show(
+                "Erro na Suspensão Seletiva USB",
+                ex.Message,
+                ControlAppearance.Danger,
+                new SymbolIcon(SymbolRegular.ErrorCircle24),
+                TimeSpan.FromSeconds(6)
+            );
         }
         finally
         {
@@ -336,8 +385,11 @@ public sealed partial class NetworkPageViewModel(
 
             default:
                 NatSeverity = InfoBarSeverity.Error;
-                NatHeadline = "Sem resposta da rota externa";
-                NatGuidance = "Verifique se a ligação à internet está ativa.";
+                NatHeadline =
+                    report.PrimaryGateway is not null
+                        ? $"Router local alcançável ({report.PrimaryGateway}), mas sem saída para a internet"
+                        : "Sem resposta da rota externa";
+                NatGuidance = "Verifique a ligação do router à operadora ou se a ligação à internet está ativa.";
                 break;
         }
     }

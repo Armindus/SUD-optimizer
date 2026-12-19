@@ -1,3 +1,4 @@
+using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Diagnostics;
 using System.Net;
@@ -13,6 +14,26 @@ public sealed partial class LanScannerService : IDisposable
 {
     private readonly HttpClient _httpClient;
     private readonly bool _ownsHttpClient;
+
+    private static readonly string[] VirtualAdapterKeywords =
+    [
+        "vEthernet",
+        "Hyper-V",
+        "WSL",
+        "Docker",
+        "VMware",
+        "VirtualBox",
+        "TAP-Windows",
+        "WireGuard",
+        "Tailscale",
+        "ZeroTier",
+        "NordLynx",
+        "OpenVPN",
+        "Radmin VPN",
+        "Hamachi",
+        "Kernel Debug",
+        "Wi-Fi Direct",
+    ];
 
     private static readonly Dictionary<string, string> OuiVendors = new(StringComparer.OrdinalIgnoreCase)
     {
@@ -84,6 +105,77 @@ public sealed partial class LanScannerService : IDisposable
             _httpClient.Dispose();
     }
 
+    public static bool IsVirtualAdapter(string? name, string? description)
+    {
+        var combined = $"{name} {description}";
+        foreach (var kw in VirtualAdapterKeywords)
+        {
+            if (combined.Contains(kw, StringComparison.OrdinalIgnoreCase))
+                return true;
+        }
+
+        return false;
+    }
+
+    public static NetworkAdapterCandidate? SelectBestPhysicalAdapter(
+        IEnumerable<NetworkAdapterCandidate> candidates
+    )
+    {
+        ArgumentNullException.ThrowIfNull(candidates);
+
+        return candidates
+            .Where(c =>
+                !string.IsNullOrWhiteSpace(c.IPv4Address)
+                && IPAddress.TryParse(c.IPv4Address, out var ip)
+                && ip.AddressFamily == AddressFamily.InterNetwork
+                && !IPAddress.IsLoopback(ip)
+                && !(ip.GetAddressBytes()[0] == 169 && ip.GetAddressBytes()[1] == 254)
+            )
+            .OrderByDescending(c => !string.IsNullOrWhiteSpace(c.IPv4Gateway))
+            .ThenByDescending(c => !IsVirtualAdapter(c.Name, c.Description))
+            .ThenByDescending(c => c.SpeedBps)
+            .FirstOrDefault();
+    }
+
+    public static NetworkAdapterCandidate? GetBestActiveAdapter()
+    {
+        var candidates = NetworkInterface
+            .GetAllNetworkInterfaces()
+            .Where(nic =>
+                nic.OperationalStatus == OperationalStatus.Up
+                && nic.NetworkInterfaceType != NetworkInterfaceType.Loopback
+                && nic.NetworkInterfaceType != NetworkInterfaceType.Tunnel
+            )
+            .Select(nic =>
+            {
+                var props = nic.GetIPProperties();
+                var unicast = props.UnicastAddresses.FirstOrDefault(u =>
+                    u.Address.AddressFamily == AddressFamily.InterNetwork
+                );
+                var gateway = props.GatewayAddresses
+                    .Select(g => g.Address)
+                    .FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork);
+
+                return new NetworkAdapterCandidate(
+                    nic.Name,
+                    nic.Description,
+                    unicast?.Address.ToString(),
+                    unicast?.IPv4Mask?.ToString(),
+                    gateway?.ToString(),
+                    nic.Speed,
+                    nic.NetworkInterfaceType == NetworkInterfaceType.Wireless80211
+                );
+            });
+
+        return SelectBestPhysicalAdapter(candidates);
+    }
+
+    public static (string? LocalIp, string? SubnetMask, string? GatewayIp) GetActiveIpv4Context()
+    {
+        var best = GetBestActiveAdapter();
+        return best is null ? (null, null, null) : (best.IPv4Address, best.SubnetMask, best.IPv4Gateway);
+    }
+
     public static IReadOnlyList<string> EnumerateSafeSlash24Targets(
         string? localIp,
         string? subnetMask
@@ -91,8 +183,11 @@ public sealed partial class LanScannerService : IDisposable
     {
         if (
             string.IsNullOrWhiteSpace(localIp)
+            || string.IsNullOrWhiteSpace(subnetMask)
             || !IPAddress.TryParse(localIp.Trim(), out var ip)
             || ip.AddressFamily != AddressFamily.InterNetwork
+            || !IPAddress.TryParse(subnetMask.Trim(), out var mask)
+            || mask.AddressFamily != AddressFamily.InterNetwork
         )
         {
             return [];
@@ -101,17 +196,40 @@ public sealed partial class LanScannerService : IDisposable
         if (IPAddress.IsLoopback(ip))
             return [];
 
-        var bytes = ip.GetAddressBytes();
-        // Exclude link-local 169.254.0.0/16 and non-RFC1918 public addresses.
-        if (bytes[0] == 169 && bytes[1] == 254)
+        var ipBytes = ip.GetAddressBytes();
+        if (ipBytes[0] == 169 && ipBytes[1] == 254)
             return [];
 
         if (!DoubleNatAnalyzer.IsPrivateRfc1918(localIp))
             return [];
 
-        // Even when the mask is wider than /24 (e.g. /16 or /8), cap strictly to the local /24.
-        _ = subnetMask;
-        var prefix = $"{bytes[0]}.{bytes[1]}.{bytes[2]}";
+        var maskUInt = BinaryPrimitives.ReadUInt32BigEndian(mask.GetAddressBytes());
+        if (!TryGetPrefixLength(maskUInt, out var prefixLength))
+            return [];
+
+        if (prefixLength >= 31)
+            return [];
+
+        // If narrower than /24 (/25.. /30), scan only the actual subnet host range.
+        if (prefixLength > 24)
+        {
+            var ipUInt = BinaryPrimitives.ReadUInt32BigEndian(ipBytes);
+            var network = ipUInt & maskUInt;
+            var broadcast = network | ~maskUInt;
+            var hostCount = (int)(broadcast - network - 1);
+            var narrowHosts = new List<string>(hostCount);
+            Span<byte> buf = stackalloc byte[4];
+            for (var addr = network + 1; addr < broadcast; addr++)
+            {
+                BinaryPrimitives.WriteUInt32BigEndian(buf, addr);
+                narrowHosts.Add(new IPAddress(buf).ToString());
+            }
+
+            return narrowHosts;
+        }
+
+        // For /24 or wider (/16, /8), cap strictly to the local /24 (max 254 hosts).
+        var prefix = $"{ipBytes[0]}.{ipBytes[1]}.{ipBytes[2]}";
         var hosts = new List<string>(254);
         for (var i = 1; i <= 254; i++)
             hosts.Add($"{prefix}.{i}");
@@ -144,9 +262,27 @@ public sealed partial class LanScannerService : IDisposable
 
         var devices = new List<LanDevice>();
         var seen = new HashSet<string>(StringComparer.Ordinal);
+        var hasInterfaceHeaders = ArpInterfaceHeaderRegex().IsMatch(arpOutput);
+        var inMatchingInterface = !hasInterfaceHeaders || string.IsNullOrWhiteSpace(localIp);
 
-        foreach (Match match in ArpLineRegex().Matches(arpOutput))
+        foreach (var rawLine in arpOutput.Split('\n'))
         {
+            var headerMatch = ArpInterfaceHeaderRegex().Match(rawLine);
+            if (headerMatch.Success)
+            {
+                inMatchingInterface =
+                    string.IsNullOrWhiteSpace(localIp)
+                    || string.Equals(headerMatch.Groups[1].Value, localIp, StringComparison.Ordinal);
+                continue;
+            }
+
+            if (!inMatchingInterface)
+                continue;
+
+            var match = ArpLineRegex().Match(rawLine);
+            if (!match.Success)
+                continue;
+
             var ipStr = match.Groups[1].Value;
             var macStr = match.Groups[2].Value.Replace(':', '-').ToUpperInvariant();
 
@@ -154,7 +290,6 @@ public sealed partial class LanScannerService : IDisposable
                 continue;
 
             var b = ip.GetAddressBytes();
-            // Skip multicast (224.0.0.0/4) and broadcast (*.255 or 255.255.255.255)
             if (b[0] >= 224 || b[3] == 255 || macStr == "FF-FF-FF-FF-FF-FF")
                 continue;
 
@@ -175,33 +310,6 @@ public sealed partial class LanScannerService : IDisposable
         }
 
         return devices;
-    }
-
-    public static (string? LocalIp, string? SubnetMask, string? GatewayIp) GetActiveIpv4Context()
-    {
-        var active = NetworkInterface
-            .GetAllNetworkInterfaces()
-            .Where(nic =>
-                nic.OperationalStatus == OperationalStatus.Up
-                && nic.NetworkInterfaceType != NetworkInterfaceType.Loopback
-                && nic.NetworkInterfaceType != NetworkInterfaceType.Tunnel
-            )
-            .OrderByDescending(nic => nic.GetIPProperties().GatewayAddresses.Count > 0)
-            .ThenByDescending(nic => nic.NetworkInterfaceType == NetworkInterfaceType.Wireless80211)
-            .FirstOrDefault();
-
-        if (active is null)
-            return (null, null, null);
-
-        var props = active.GetIPProperties();
-        var unicast = props.UnicastAddresses.FirstOrDefault(u =>
-            u.Address.AddressFamily == AddressFamily.InterNetwork
-        );
-        var gateway = props.GatewayAddresses
-            .Select(g => g.Address)
-            .FirstOrDefault(a => a.AddressFamily == AddressFamily.InterNetwork);
-
-        return (unicast?.Address.ToString(), unicast?.IPv4Mask?.ToString(), gateway?.ToString());
     }
 
     public async Task<IReadOnlyList<LanDevice>> ScanLanAsync(
@@ -250,7 +358,6 @@ public sealed partial class LanScannerService : IDisposable
         var arpOutput = await RunArpAsync(cancellationToken).ConfigureAwait(false);
         var devices = ParseArpTable(arpOutput, gatewayIp, localIp, rttMap).ToList();
 
-        // Include the local PC itself if not listed by ARP.
         if (!devices.Any(d => d.IpAddress.Equals(localIp, StringComparison.Ordinal)))
         {
             devices.Add(
@@ -280,12 +387,13 @@ public sealed partial class LanScannerService : IDisposable
         if (string.IsNullOrWhiteSpace(gatewayIp) || !DoubleNatAnalyzer.IsPrivateRfc1918(gatewayIp))
             return new RouterFingerprint(gatewayIp ?? string.Empty, null, null, HttpReachable: false);
 
+        var trimmedGateway = gatewayIp.Trim();
         try
         {
             using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
             timeoutCts.CancelAfter(TimeSpan.FromSeconds(2));
 
-            using var request = new HttpRequestMessage(HttpMethod.Get, $"http://{gatewayIp}/");
+            using var request = new HttpRequestMessage(HttpMethod.Get, $"http://{trimmedGateway}/");
             using var response = await _httpClient
                 .SendAsync(request, HttpCompletionOption.ResponseHeadersRead, timeoutCts.Token)
                 .ConfigureAwait(false);
@@ -296,7 +404,7 @@ public sealed partial class LanScannerService : IDisposable
                 html = html[..4096];
 
             var (vendor, modelHint) = DetectRouterFromHtml(serverHeader, html);
-            return new RouterFingerprint(gatewayIp, vendor, modelHint, HttpReachable: true);
+            return new RouterFingerprint(trimmedGateway, vendor, modelHint, HttpReachable: true);
         }
         catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
         {
@@ -304,8 +412,22 @@ public sealed partial class LanScannerService : IDisposable
         }
         catch
         {
-            return new RouterFingerprint(gatewayIp, null, null, HttpReachable: false);
+            return new RouterFingerprint(trimmedGateway, null, null, HttpReachable: false);
         }
+    }
+
+    private static bool TryGetPrefixLength(uint mask, out int prefixLength)
+    {
+        // A valid contiguous IPv4 subnet mask has all 1s followed by all 0s.
+        var inverted = ~mask;
+        if (((inverted + 1) & inverted) != 0)
+        {
+            prefixLength = 0;
+            return false;
+        }
+
+        prefixLength = System.Numerics.BitOperations.PopCount(mask);
+        return prefixLength > 0;
     }
 
     private static (string? Vendor, string? ModelHint) DetectRouterFromHtml(
@@ -387,7 +509,9 @@ public sealed partial class LanScannerService : IDisposable
                 return string.Empty;
 
             var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
+            var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
+            var waitTask = process.WaitForExitAsync(cancellationToken);
+            await Task.WhenAll(stdoutTask, stderrTask, waitTask).ConfigureAwait(false);
             return await stdoutTask.ConfigureAwait(false);
         }
         catch (OperationCanceledException)
@@ -400,9 +524,11 @@ public sealed partial class LanScannerService : IDisposable
         }
     }
 
+    [GeneratedRegex(@"^\s*Interface:\s*(\d{1,3}(?:\.\d{1,3}){3})\b", RegexOptions.IgnoreCase)]
+    private static partial Regex ArpInterfaceHeaderRegex();
+
     [GeneratedRegex(
-        @"^\s*(\d{1,3}(?:\.\d{1,3}){3})\s+([0-9a-fA-F]{2}(?:[-:][0-9a-fA-F]{2}){5})\s+",
-        RegexOptions.Multiline
+        @"^\s*(\d{1,3}(?:\.\d{1,3}){3})\s+([0-9a-fA-F]{2}(?:[-:][0-9a-fA-F]{2}){5})\s+"
     )]
     private static partial Regex ArpLineRegex();
 

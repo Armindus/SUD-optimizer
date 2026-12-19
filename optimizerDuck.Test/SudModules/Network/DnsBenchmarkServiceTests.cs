@@ -61,4 +61,61 @@ public class DnsBenchmarkServiceTests
         Assert.Equal(0x00, packet[4]);
         Assert.Equal(0x01, packet[5]);
     }
+
+    [Fact]
+    public void BuildApplyAndUndoCommands_FailFastOnCmdletError()
+    {
+        var preset = new DnsProviderPreset("Cloudflare", "1.1.1.1", "1.0.0.1");
+        var applyCmd = DnsBenchmarkService.BuildApplyCommand("Wi-Fi", preset);
+        var undoDhcp = DnsBenchmarkService.BuildUndoPlan("Wi-Fi", isDhcp: true, []);
+        var undoStatic = DnsBenchmarkService.BuildUndoPlan("Wi-Fi", isDhcp: false, ["9.9.9.9"]);
+
+        Assert.Contains("-ErrorAction Stop", applyCmd, StringComparison.Ordinal);
+        Assert.Contains("-ErrorAction Stop", undoDhcp.UndoCommand, StringComparison.Ordinal);
+        Assert.Contains("-ErrorAction Stop", undoStatic.UndoCommand, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public void PersistUndoPlan_PreservesOriginalBaselineAcrossConsecutiveSwitches()
+    {
+        var tempFile = Path.Combine(
+            Path.GetTempPath(),
+            $"sud-dns-undo-test-{Guid.NewGuid():N}.json"
+        );
+        try
+        {
+            var original = DnsBenchmarkService.BuildUndoPlan("Wi-Fi", isDhcp: true, ["192.168.0.1"]);
+            var second = DnsBenchmarkService.BuildUndoPlan("Wi-Fi", isDhcp: false, ["1.1.1.1", "8.8.8.8"]);
+
+            var savedFirst = DnsBenchmarkService.PersistBaselineUndoPlan(tempFile, original);
+            var savedSecond = DnsBenchmarkService.PersistBaselineUndoPlan(tempFile, second);
+            var loaded = DnsBenchmarkService.LoadPersistedUndoPlan(tempFile, "Wi-Fi");
+
+            Assert.True(savedFirst.WasDhcp);
+            Assert.True(savedSecond.WasDhcp);
+            Assert.NotNull(loaded);
+            Assert.True(loaded.WasDhcp);
+            Assert.Equal(["192.168.0.1"], loaded.PreviousServers);
+
+            DnsBenchmarkService.ClearPersistedUndoPlan(tempFile, "Wi-Fi");
+            Assert.Null(DnsBenchmarkService.LoadPersistedUndoPlan(tempFile, "Wi-Fi"));
+        }
+        finally
+        {
+            if (File.Exists(tempFile))
+                File.Delete(tempFile);
+        }
+    }
+
+    [Fact]
+    public void DnsBenchmarkResult_WhenFailed_DisplaysNoResponseNotZeroMs()
+    {
+        var failed = new DnsBenchmarkResult("Quad9", "9.9.9.9", 0, 0, Succeeded: false);
+        var ok = new DnsBenchmarkResult("Cloudflare", "1.1.1.1", 24.5, 31.2, Succeeded: true);
+
+        Assert.Equal("Sem resposta", failed.AverageDisplay);
+        Assert.Equal("—", failed.MaxDisplay);
+        Assert.Contains("24", ok.AverageDisplay, StringComparison.Ordinal);
+        Assert.Contains("31", ok.MaxDisplay, StringComparison.Ordinal);
+    }
 }

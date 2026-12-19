@@ -45,6 +45,7 @@ public sealed class DoubleNatAnalyzer
 
         var privateHops = new List<string>();
         string? cgnatHop = null;
+        var sawPublicHop = false;
 
         foreach (var hop in responding)
         {
@@ -63,6 +64,7 @@ public sealed class DoubleNatAnalyzer
             }
 
             // Reached first public hop.
+            sawPublicHop = true;
             break;
         }
 
@@ -97,6 +99,17 @@ public sealed class DoubleNatAnalyzer
                 primary,
                 cgnatHop,
                 "DoubleNat.CgnatDetected",
+                hops
+            );
+        }
+
+        if (!sawPublicHop)
+        {
+            return new DoubleNatReport(
+                NatTopology.Disconnected,
+                primary,
+                null,
+                "DoubleNat.WanUnreachable",
                 hops
             );
         }

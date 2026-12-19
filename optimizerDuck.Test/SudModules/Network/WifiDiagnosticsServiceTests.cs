@@ -98,4 +98,74 @@ public class WifiDiagnosticsServiceTests
         Assert.False(WifiDiagnosticsService.ParseUsbSuspendActive(disabledSample));
         Assert.Null(WifiDiagnosticsService.ParseUsbSuspendActive("invalid output"));
     }
+
+    [Fact]
+    public void ParseUsbSuspendActive_NativePortugueseLabels_ParsesEnabledAndDisabled()
+    {
+        const string ptBrEnabled = """
+              GUID da Configuração de Energia: 48e6b7a6-50f5-4782-a5d4-53bb8f07e226  (Configuração de suspensão seletiva USB)
+                Índice de Configuração Possível: 000
+                Índice de Configuração Possível: 001
+                Índice de Configuração de Energia CA Atual: 0x00000001
+                Índice de Configuração de Energia CC Atual: 0x00000001
+            """;
+        const string ptPtDisabled = """
+              GUID da Definição de Energia: 48e6b7a6-50f5-4782-a5d4-53bb8f07e226  (Definição de suspensão seletiva USB)
+                Índice da Definição de Energia CA Atual: 0x00000000
+                Índice da Definição de Energia CC Atual: 0x00000000
+            """;
+
+        Assert.True(WifiDiagnosticsService.ParseUsbSuspendActive(ptBrEnabled));
+        Assert.False(WifiDiagnosticsService.ParseUsbSuspendActive(ptPtDisabled));
+    }
+
+    [Fact]
+    public void ParseNetshInterfaces_CorruptedOemAccentInDescricao_StillExtractsDescriptionAndUsb()
+    {
+        const string corruptedSample = """
+            Existe 1 interface no sistema:
+
+                Nome                   : Wi-Fi
+                Descrio              : TP-Link Wireless USB Adapter
+                Estado                 : ligado
+                SSID                   : TP-Link_89FF_5G
+                Canal                  : 48
+                Sinal                  : 94%
+            """;
+
+        var status = WifiDiagnosticsService.ParseNetshInterfaces(corruptedSample);
+
+        Assert.True(status.HasWifiAdapter);
+        Assert.Equal("TP-Link Wireless USB Adapter", status.AdapterDescription);
+        Assert.True(status.IsLikelyUsbAdapter);
+    }
+
+    [Fact]
+    public void ParseNetshInterfaces_DisconnectedBuiltinAndConnectedUsb_ReturnsConnectedUsbAdapter()
+    {
+        const string multiAdapterSample = """
+            There are 2 interfaces on the system:
+
+                Name                   : Wi-Fi
+                Description            : Intel(R) Dual Band Wireless-AC
+                State                  : disconnected
+
+                Name                   : Wi-Fi 2
+                Description            : TP-Link Wireless USB Adapter
+                State                  : connected
+                SSID                   : TP-Link_89FF_5G
+                Band                   : 5 GHz
+                Channel                : 48
+                Receive rate (Mbps)    : 433.3
+                Transmit rate (Mbps)   : 433.3
+                Signal                 : 94%
+            """;
+
+        var status = WifiDiagnosticsService.ParseNetshInterfaces(multiAdapterSample);
+
+        Assert.True(status.IsConnected);
+        Assert.Equal("Wi-Fi 2", status.InterfaceName);
+        Assert.Equal("TP-Link_89FF_5G", status.Ssid);
+        Assert.True(status.IsLikelyUsbAdapter);
+    }
 }

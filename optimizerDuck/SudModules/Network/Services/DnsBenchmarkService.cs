@@ -1,14 +1,23 @@
 using System.Diagnostics;
+using System.IO;
 using System.Net;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.Json;
+using optimizerDuck.Common.Helpers;
 using optimizerDuck.SudModules.Network.Models;
 
 namespace optimizerDuck.SudModules.Network.Services;
 
 public sealed class DnsBenchmarkService
 {
+    private static readonly Lock UndoStoreLock = new();
+    private static readonly JsonSerializerOptions JsonOptions = new() { WriteIndented = true };
+
+    public static string DefaultUndoStorePath =>
+        Path.Combine(Shared.RevertDirectory, "sud-dns-undo.json");
+
     public static IReadOnlyList<DnsProviderPreset> DefaultPresets { get; } =
     [
         new("Cloudflare + Google", "1.1.1.1", "8.8.8.8"),
@@ -40,7 +49,7 @@ public sealed class DnsBenchmarkService
                 interfaceAlias,
                 WasDhcp: true,
                 currentServers,
-                $"Set-DnsClientServerAddress -InterfaceAlias '{escapedAlias}' -ResetServerAddresses; ipconfig /flushdns"
+                $"$ErrorActionPreference = 'Stop'; Set-DnsClientServerAddress -InterfaceAlias '{escapedAlias}' -ResetServerAddresses -ErrorAction Stop; ipconfig /flushdns | Out-Null"
             );
         }
 
@@ -52,7 +61,7 @@ public sealed class DnsBenchmarkService
             interfaceAlias,
             WasDhcp: false,
             currentServers,
-            $"Set-DnsClientServerAddress -InterfaceAlias '{escapedAlias}' -ServerAddresses ({serverList}); ipconfig /flushdns"
+            $"$ErrorActionPreference = 'Stop'; Set-DnsClientServerAddress -InterfaceAlias '{escapedAlias}' -ServerAddresses ({serverList}) -ErrorAction Stop; ipconfig /flushdns | Out-Null"
         );
     }
 
@@ -65,7 +74,49 @@ public sealed class DnsBenchmarkService
         var p1 = EscapePowerShellSingleQuoted(preset.Primary);
         var p2 = EscapePowerShellSingleQuoted(preset.Secondary);
 
-        return $"Set-DnsClientServerAddress -InterfaceAlias '{escapedAlias}' -ServerAddresses ('{p1}','{p2}'); ipconfig /flushdns";
+        return $"$ErrorActionPreference = 'Stop'; Set-DnsClientServerAddress -InterfaceAlias '{escapedAlias}' -ServerAddresses ('{p1}','{p2}') -ErrorAction Stop; ipconfig /flushdns | Out-Null";
+    }
+
+    public static DnsUndoPlan PersistBaselineUndoPlan(string storePath, DnsUndoPlan candidatePlan)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(storePath);
+        ArgumentNullException.ThrowIfNull(candidatePlan);
+
+        lock (UndoStoreLock)
+        {
+            var map = ReadUndoMap(storePath);
+            if (map.TryGetValue(candidatePlan.InterfaceAlias, out var existing))
+                return existing;
+
+            map[candidatePlan.InterfaceAlias] = candidatePlan;
+            WriteUndoMap(storePath, map);
+            return candidatePlan;
+        }
+    }
+
+    public static DnsUndoPlan? LoadPersistedUndoPlan(string storePath, string interfaceAlias)
+    {
+        if (string.IsNullOrWhiteSpace(storePath) || string.IsNullOrWhiteSpace(interfaceAlias))
+            return null;
+
+        lock (UndoStoreLock)
+        {
+            var map = ReadUndoMap(storePath);
+            return map.TryGetValue(interfaceAlias, out var existing) ? existing : null;
+        }
+    }
+
+    public static void ClearPersistedUndoPlan(string storePath, string interfaceAlias)
+    {
+        if (string.IsNullOrWhiteSpace(storePath) || string.IsNullOrWhiteSpace(interfaceAlias))
+            return;
+
+        lock (UndoStoreLock)
+        {
+            var map = ReadUndoMap(storePath);
+            if (map.Remove(interfaceAlias))
+                WriteUndoMap(storePath, map);
+        }
     }
 
     public static byte[] BuildDnsQueryPacket(string domain, ushort transactionId)
@@ -106,28 +157,25 @@ public sealed class DnsBenchmarkService
 
     public static (string? InterfaceAlias, IReadOnlyList<string> DnsServers) GetActiveIpv4Dns()
     {
-        var active = NetworkInterface
-            .GetAllNetworkInterfaces()
-            .Where(nic =>
-                nic.OperationalStatus == OperationalStatus.Up
-                && nic.NetworkInterfaceType != NetworkInterfaceType.Loopback
-                && nic.NetworkInterfaceType != NetworkInterfaceType.Tunnel
-            )
-            .OrderByDescending(nic => nic.NetworkInterfaceType == NetworkInterfaceType.Wireless80211)
-            .ThenByDescending(nic => nic.Speed)
-            .FirstOrDefault();
-
-        if (active is null)
+        var best = LanScannerService.GetBestActiveAdapter();
+        if (best is null)
             return (null, []);
 
-        var servers = active
+        var activeNic = NetworkInterface
+            .GetAllNetworkInterfaces()
+            .FirstOrDefault(nic => nic.Name.Equals(best.Name, StringComparison.Ordinal));
+
+        if (activeNic is null)
+            return (best.Name, []);
+
+        var servers = activeNic
             .GetIPProperties()
             .DnsAddresses.Where(ip => ip.AddressFamily == AddressFamily.InterNetwork)
             .Select(ip => ip.ToString())
             .Distinct(StringComparer.Ordinal)
             .ToList();
 
-        return (active.Name, servers);
+        return (activeNic.Name, servers);
     }
 
     public async Task<IReadOnlyList<DnsBenchmarkResult>> RunBenchmarkAsync(
@@ -141,7 +189,10 @@ public sealed class DnsBenchmarkService
         foreach (var (label, serverIp) in targets)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            results.Add(await BenchmarkSingleServerAsync(label, serverIp, cancellationToken).ConfigureAwait(false));
+            results.Add(
+                await BenchmarkSingleServerAsync(label, serverIp, cancellationToken)
+                    .ConfigureAwait(false)
+            );
         }
 
         return results;
@@ -156,20 +207,33 @@ public sealed class DnsBenchmarkService
         ArgumentException.ThrowIfNullOrWhiteSpace(interfaceAlias);
         ArgumentNullException.ThrowIfNull(preset);
 
-        var (wasDhcp, previousServers) = await ReadInterfaceDnsModeAsync(
-                interfaceAlias,
-                cancellationToken
-            )
-            .ConfigureAwait(false);
+        var existingBaseline = LoadPersistedUndoPlan(DefaultUndoStorePath, interfaceAlias);
+        DnsUndoPlan baselinePlan;
 
-        var undoPlan = BuildUndoPlan(interfaceAlias, wasDhcp, previousServers);
+        if (existingBaseline is not null)
+        {
+            baselinePlan = existingBaseline;
+        }
+        else
+        {
+            var (wasDhcp, previousServers) = await ReadInterfaceDnsModeAsync(
+                    interfaceAlias,
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+            baselinePlan = BuildUndoPlan(interfaceAlias, wasDhcp, previousServers);
+        }
+
         var applyCmd = BuildApplyCommand(interfaceAlias, preset);
-
-        var exitCode = await RunPowerShellCommandAsync(applyCmd, cancellationToken).ConfigureAwait(false);
+        var (exitCode, _, stderr) = await RunPowerShellCaptureAsync(applyCmd, cancellationToken)
+            .ConfigureAwait(false);
         if (exitCode != 0)
-            throw new InvalidOperationException($"Failed to apply DNS settings (exit code {exitCode}).");
+        {
+            var detail = string.IsNullOrWhiteSpace(stderr) ? $"código {exitCode}" : stderr.Trim();
+            throw new InvalidOperationException($"Falha ao aplicar DNS: {detail}");
+        }
 
-        return undoPlan;
+        return PersistBaselineUndoPlan(DefaultUndoStorePath, baselinePlan);
     }
 
     public async Task<bool> RevertDnsAsync(
@@ -178,9 +242,49 @@ public sealed class DnsBenchmarkService
     )
     {
         ArgumentNullException.ThrowIfNull(undoPlan);
-        var exitCode = await RunPowerShellCommandAsync(undoPlan.UndoCommand, cancellationToken)
+        var (exitCode, _, stderr) = await RunPowerShellCaptureAsync(
+                undoPlan.UndoCommand,
+                cancellationToken
+            )
             .ConfigureAwait(false);
-        return exitCode == 0;
+        if (exitCode != 0)
+        {
+            var detail = string.IsNullOrWhiteSpace(stderr) ? $"código {exitCode}" : stderr.Trim();
+            throw new InvalidOperationException($"Falha ao reverter DNS: {detail}");
+        }
+
+        ClearPersistedUndoPlan(DefaultUndoStorePath, undoPlan.InterfaceAlias);
+        return true;
+    }
+
+    private static Dictionary<string, DnsUndoPlan> ReadUndoMap(string storePath)
+    {
+        try
+        {
+            if (!File.Exists(storePath))
+                return new Dictionary<string, DnsUndoPlan>(StringComparer.OrdinalIgnoreCase);
+
+            var json = File.ReadAllText(storePath);
+            var parsed = JsonSerializer.Deserialize<Dictionary<string, DnsUndoPlan>>(json);
+            return parsed is not null
+                ? new Dictionary<string, DnsUndoPlan>(parsed, StringComparer.OrdinalIgnoreCase)
+                : new Dictionary<string, DnsUndoPlan>(StringComparer.OrdinalIgnoreCase);
+        }
+        catch
+        {
+            return new Dictionary<string, DnsUndoPlan>(StringComparer.OrdinalIgnoreCase);
+        }
+    }
+
+    private static void WriteUndoMap(string storePath, Dictionary<string, DnsUndoPlan> map)
+    {
+        var dir = Path.GetDirectoryName(storePath);
+        if (!string.IsNullOrWhiteSpace(dir))
+            Directory.CreateDirectory(dir);
+
+        var tempPath = storePath + ".tmp";
+        File.WriteAllText(tempPath, JsonSerializer.Serialize(map, JsonOptions));
+        File.Move(tempPath, storePath, overwrite: true);
     }
 
     private static async Task<DnsBenchmarkResult> BenchmarkSingleServerAsync(
@@ -198,7 +302,8 @@ public sealed class DnsBenchmarkService
         foreach (var domain in BenchmarkDomains)
         {
             cancellationToken.ThrowIfCancellationRequested();
-            var ms = await QuerySingleUdpAsync(ip, domain, ++txId, cancellationToken).ConfigureAwait(false);
+            var ms = await QuerySingleUdpAsync(ip, domain, ++txId, cancellationToken)
+                .ConfigureAwait(false);
             if (ms.HasValue)
                 latencies.Add(ms.Value);
         }
@@ -236,8 +341,14 @@ public sealed class DnsBenchmarkService
             var response = await udp.ReceiveAsync(timeoutCts.Token).ConfigureAwait(false);
             sw.Stop();
 
-            if (response.Buffer.Length >= 2 && response.Buffer[0] == (byte)(txId >> 8) && response.Buffer[1] == (byte)(txId & 0xFF))
+            if (
+                response.Buffer.Length >= 2
+                && response.Buffer[0] == (byte)(txId >> 8)
+                && response.Buffer[1] == (byte)(txId & 0xFF)
+            )
+            {
                 return sw.Elapsed.TotalMilliseconds;
+            }
 
             return null;
         }
@@ -258,19 +369,26 @@ public sealed class DnsBenchmarkService
     {
         var escaped = EscapePowerShellSingleQuoted(interfaceAlias);
         var script =
-            $"$a = Get-DnsClientServerAddress -InterfaceAlias '{escaped}' -AddressFamily IPv4 -ErrorAction SilentlyContinue; "
-            + $"$reg = Get-ItemProperty 'HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces\\*' -ErrorAction SilentlyContinue | Where-Object {{ $_.NameServer }}; "
-            + "$nic = Get-NetAdapter -Name '"
-            + escaped
-            + "' -ErrorAction SilentlyContinue; "
-            + "$ifaceKey = if ($nic) { \"HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces\\$($nic.InterfaceGuid)\" } else { $null }; "
-            + "$staticNs = if ($ifaceKey -and (Test-Path $ifaceKey)) { (Get-ItemProperty $ifaceKey -Name NameServer -ErrorAction SilentlyContinue).NameServer } else { '' }; "
+            "$ErrorActionPreference = 'Stop'; "
+            + $"$nic = Get-NetAdapter -Name '{escaped}' -ErrorAction Stop; "
+            + $"$a = Get-DnsClientServerAddress -InterfaceAlias '{escaped}' -AddressFamily IPv4 -ErrorAction Stop; "
+            + "$ifaceKey = \"HKLM:\\SYSTEM\\CurrentControlSet\\Services\\Tcpip\\Parameters\\Interfaces\\$($nic.InterfaceGuid)\"; "
+            + "$staticNs = if (Test-Path $ifaceKey) { (Get-ItemProperty $ifaceKey -Name NameServer -ErrorAction SilentlyContinue).NameServer } else { '' }; "
             + "$isDhcp = [string]::IsNullOrWhiteSpace($staticNs); "
             + "Write-Output (\"DHCP=\" + $isDhcp); "
             + "Write-Output (\"SERVERS=\" + (($a.ServerAddresses) -join ','))";
 
-        var (_, stdout) = await RunPowerShellCaptureAsync(script, cancellationToken).ConfigureAwait(false);
-        var isDhcp = true;
+        var (exitCode, stdout, stderr) = await RunPowerShellCaptureAsync(script, cancellationToken)
+            .ConfigureAwait(false);
+        if (exitCode != 0)
+        {
+            var detail = string.IsNullOrWhiteSpace(stderr) ? $"código {exitCode}" : stderr.Trim();
+            throw new InvalidOperationException(
+                $"Não foi possível ler a configuração DNS atual de '{interfaceAlias}': {detail}"
+            );
+        }
+
+        bool? parsedDhcp = null;
         var servers = new List<string>();
 
         foreach (var rawLine in stdout.Split('\n', StringSplitOptions.RemoveEmptyEntries))
@@ -278,31 +396,30 @@ public sealed class DnsBenchmarkService
             var line = rawLine.Trim();
             if (line.StartsWith("DHCP=", StringComparison.OrdinalIgnoreCase))
             {
-                _ = bool.TryParse(line["DHCP=".Length..], out isDhcp);
+                if (bool.TryParse(line["DHCP=".Length..], out var b))
+                    parsedDhcp = b;
             }
             else if (line.StartsWith("SERVERS=", StringComparison.OrdinalIgnoreCase))
             {
                 servers.AddRange(
                     line["SERVERS=".Length..]
-                        .Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                        .Split(
+                            ',',
+                            StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries
+                        )
                 );
             }
         }
 
-        return (isDhcp, servers);
+        if (!parsedDhcp.HasValue)
+            throw new InvalidOperationException(
+                $"Resposta inesperada ao ler o modo DHCP/Estático de '{interfaceAlias}'."
+            );
+
+        return (parsedDhcp.Value, servers);
     }
 
-    private static async Task<int> RunPowerShellCommandAsync(
-        string command,
-        CancellationToken cancellationToken
-    )
-    {
-        var (exitCode, _) = await RunPowerShellCaptureAsync(command, cancellationToken)
-            .ConfigureAwait(false);
-        return exitCode;
-    }
-
-    private static async Task<(int ExitCode, string Output)> RunPowerShellCaptureAsync(
+    private static async Task<(int ExitCode, string Output, string Error)> RunPowerShellCaptureAsync(
         string command,
         CancellationToken cancellationToken
     )
@@ -321,9 +438,15 @@ public sealed class DnsBenchmarkService
         using var process = Process.Start(psi)
             ?? throw new InvalidOperationException("Failed to start powershell.exe.");
         var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-        await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-        var stdout = await stdoutTask.ConfigureAwait(false);
-        return (process.ExitCode, stdout);
+        var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
+        var waitTask = process.WaitForExitAsync(cancellationToken);
+
+        await Task.WhenAll(stdoutTask, stderrTask, waitTask).ConfigureAwait(false);
+        return (
+            process.ExitCode,
+            await stdoutTask.ConfigureAwait(false),
+            await stderrTask.ConfigureAwait(false)
+        );
     }
 
     private static string EscapePowerShellSingleQuoted(string value) => value.Replace("'", "''");

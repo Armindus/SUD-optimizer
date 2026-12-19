@@ -1,5 +1,6 @@
 using System.Net;
 using System.Net.Http;
+using optimizerDuck.SudModules.Network.Models;
 using optimizerDuck.SudModules.Network.Services;
 
 namespace optimizerDuck.Test.SudModules.Network;
@@ -96,6 +97,61 @@ public class LanScannerServiceTests
         Assert.True(fp.HttpReachable);
         Assert.Equal("TP-Link", fp.DetectedVendor);
         Assert.Contains("c80_1.14.0", fp.ModelHint, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public void EnumerateSafeSlash24Targets_NarrowerSubnetMaskAndInvalidMask_HandledSafely()
+    {
+        var slash28 = LanScannerService.EnumerateSafeSlash24Targets("192.168.10.20", "255.255.255.240");
+        var slash30 = LanScannerService.EnumerateSafeSlash24Targets("10.0.0.5", "255.255.255.252");
+        var invalidMask = LanScannerService.EnumerateSafeSlash24Targets("192.168.1.10", "not-a-mask");
+
+        Assert.Equal(14, slash28.Count);
+        Assert.Equal("192.168.10.17", slash28[0]);
+        Assert.Equal("192.168.10.30", slash28[^1]);
+
+        Assert.Equal(["10.0.0.5", "10.0.0.6"], slash30);
+        Assert.Empty(invalidMask);
+    }
+
+    [Fact]
+    public void ParseArpTable_MultipleInterfaces_ScopesToLocalInterfaceOnly()
+    {
+        const string multiInterfaceArp = """
+            Interface: 172.28.160.1 --- 0x18
+              Internet Address      Physical Address      Type
+              172.28.165.42         00-15-5d-aa-bb-cc     dynamic
+
+            Interface: 192.168.0.13 --- 0x12
+              Internet Address      Physical Address      Type
+              192.168.0.1           60-3d-26-8b-9e-f6     dynamic
+              192.168.0.255         ff-ff-ff-ff-ff-ff     static
+            """;
+
+        var devices = LanScannerService.ParseArpTable(
+            multiInterfaceArp,
+            gatewayIp: "192.168.0.1",
+            localIp: "192.168.0.13"
+        );
+
+        var only = Assert.Single(devices);
+        Assert.Equal("192.168.0.1", only.IpAddress);
+        Assert.True(only.IsGateway);
+    }
+
+    [Fact]
+    public void SelectBestPhysicalAdapter_IgnoresVirtual10GbpsSwitchWithoutGateway()
+    {
+        var candidates = new NetworkAdapterCandidate[]
+        {
+            new("vEthernet (WSL)", "Hyper-V Virtual Ethernet Adapter", "172.28.160.1", "255.255.240.0", null, 10_000_000_000, false),
+            new("Ethernet", "Realtek PCIe GbE Family Controller", "192.168.0.10", "255.255.255.0", "192.168.0.1", 1_000_000_000, false),
+        };
+
+        var picked = LanScannerService.SelectBestPhysicalAdapter(candidates);
+
+        Assert.NotNull(picked);
+        Assert.Equal("Ethernet", picked.Name);
     }
 
     private sealed class ThrowingHttpHandler : HttpMessageHandler

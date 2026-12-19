@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using System.Text;
 using System.Text.RegularExpressions;
 using optimizerDuck.SudModules.Network.Models;
 
@@ -10,11 +11,20 @@ public sealed partial class WifiDiagnosticsService
     private const string UsbSubgroupGuid = "2a737441-1930-4402-8d77-b2bebba308a3";
     private const string UsbSelectiveSuspendGuid = "48e6b7a6-50f5-4782-a5d4-53bb8f07e226";
 
-    public static WifiStatus ParseNetshInterfaces(string? output, bool? usbSelectiveSuspendEnabled = null)
+    static WifiDiagnosticsService()
+    {
+        Encoding.RegisterProvider(CodePagesEncodingProvider.Instance);
+    }
+
+    public static WifiStatus ParseNetshInterfaces(
+        string? output,
+        bool? usbSelectiveSuspendEnabled = null
+    )
     {
         if (string.IsNullOrWhiteSpace(output))
             return EmptyWifiStatus(usbSelectiveSuspendEnabled);
 
+        var parsedInterfaces = new List<WifiStatus>();
         string? name = null;
         string? description = null;
         string? state = null;
@@ -25,6 +35,42 @@ public sealed partial class WifiDiagnosticsService
         double? txMbps = null;
         int? signal = null;
         int? rssi = null;
+
+        void FlushCurrent()
+        {
+            if (string.IsNullOrWhiteSpace(name) && string.IsNullOrWhiteSpace(description))
+                return;
+
+            var isConnected =
+                !string.IsNullOrWhiteSpace(state)
+                && (
+                    state.Equals("connected", StringComparison.OrdinalIgnoreCase)
+                    || state.Equals("conectado", StringComparison.OrdinalIgnoreCase)
+                    || state.Equals("ligado", StringComparison.OrdinalIgnoreCase)
+                );
+
+            var isLikelyUsb =
+                !string.IsNullOrWhiteSpace(description)
+                && description.Contains("USB", StringComparison.OrdinalIgnoreCase);
+
+            parsedInterfaces.Add(
+                new WifiStatus(
+                    HasWifiAdapter: true,
+                    IsConnected: isConnected,
+                    InterfaceName: name,
+                    AdapterDescription: description,
+                    Ssid: ssid,
+                    Band: band,
+                    Channel: channel,
+                    ReceiveMbps: rxMbps,
+                    TransmitMbps: txMbps,
+                    SignalPercent: signal,
+                    RssiDbm: rssi,
+                    IsLikelyUsbAdapter: isLikelyUsb,
+                    UsbSelectiveSuspendEnabled: usbSelectiveSuspendEnabled
+                )
+            );
+        }
 
         foreach (var rawLine in output.Split('\n'))
         {
@@ -37,12 +83,23 @@ public sealed partial class WifiDiagnosticsService
 
             if (MatchesAny(key, "Name", "Nome"))
             {
-                // Stop if a second interface block starts after we already parsed the first.
                 if (name is not null)
-                    break;
+                {
+                    FlushCurrent();
+                    description = null;
+                    state = null;
+                    ssid = null;
+                    band = null;
+                    channel = null;
+                    rxMbps = null;
+                    txMbps = null;
+                    signal = null;
+                    rssi = null;
+                }
+
                 name = value;
             }
-            else if (MatchesAny(key, "Description", "Descrição", "Descricao"))
+            else if (key.StartsWith("Descri", StringComparison.OrdinalIgnoreCase))
             {
                 description = value;
             }
@@ -86,36 +143,12 @@ public sealed partial class WifiDiagnosticsService
             }
         }
 
-        if (string.IsNullOrWhiteSpace(name) && string.IsNullOrWhiteSpace(description))
+        FlushCurrent();
+
+        if (parsedInterfaces.Count == 0)
             return EmptyWifiStatus(usbSelectiveSuspendEnabled);
 
-        var isConnected =
-            !string.IsNullOrWhiteSpace(state)
-            && (
-                state.Equals("connected", StringComparison.OrdinalIgnoreCase)
-                || state.Equals("conectado", StringComparison.OrdinalIgnoreCase)
-                || state.Equals("ligado", StringComparison.OrdinalIgnoreCase)
-            );
-
-        var isLikelyUsb =
-            !string.IsNullOrWhiteSpace(description)
-            && description.Contains("USB", StringComparison.OrdinalIgnoreCase);
-
-        return new WifiStatus(
-            HasWifiAdapter: true,
-            IsConnected: isConnected,
-            InterfaceName: name,
-            AdapterDescription: description,
-            Ssid: ssid,
-            Band: band,
-            Channel: channel,
-            ReceiveMbps: rxMbps,
-            TransmitMbps: txMbps,
-            SignalPercent: signal,
-            RssiDbm: rssi,
-            IsLikelyUsbAdapter: isLikelyUsb,
-            UsbSelectiveSuspendEnabled: usbSelectiveSuspendEnabled
-        );
+        return parsedInterfaces.FirstOrDefault(i => i.IsConnected) ?? parsedInterfaces[0];
     }
 
     public static bool? ParseUsbSuspendActive(string? powercfgOutput)
@@ -123,12 +156,24 @@ public sealed partial class WifiDiagnosticsService
         if (string.IsNullOrWhiteSpace(powercfgOutput))
             return null;
 
-        var match = AcIndexRegex().Match(powercfgOutput);
+        // Locale-independent: in `powercfg /q`, only the Current AC and Current DC index lines use
+        // hexadecimal `0x...` values (Possible Setting Index uses decimal 000/001), and AC always
+        // appears first across EN, PT-PT, PT-BR, and all other Windows locales.
+        var match = HexSettingIndexRegex().Match(powercfgOutput);
         if (!match.Success)
             return null;
 
-        if (!int.TryParse(match.Groups[1].Value, NumberStyles.HexNumber, CultureInfo.InvariantCulture, out var val))
+        if (
+            !int.TryParse(
+                match.Groups[1].Value,
+                NumberStyles.HexNumber,
+                CultureInfo.InvariantCulture,
+                out var val
+            )
+        )
+        {
             return null;
+        }
 
         return val != 0;
     }
@@ -146,8 +191,8 @@ public sealed partial class WifiDiagnosticsService
 
         await Task.WhenAll(netshTask, powerTask).ConfigureAwait(false);
 
-        var (_, netshOut) = await netshTask.ConfigureAwait(false);
-        var (_, powerOut) = await powerTask.ConfigureAwait(false);
+        var (_, netshOut, _) = await netshTask.ConfigureAwait(false);
+        var (_, powerOut, _) = await powerTask.ConfigureAwait(false);
 
         var usbSuspend = ParseUsbSuspendActive(powerOut);
         return ParseNetshInterfaces(netshOut, usbSuspend);
@@ -159,19 +204,19 @@ public sealed partial class WifiDiagnosticsService
     )
     {
         var value = enabled ? "1" : "0";
-        var (acCode, _) = await RunProcessCaptureAsync(
+        var (acCode, _, _) = await RunProcessCaptureAsync(
                 "powercfg.exe",
                 $"/setacvalueindex SCHEME_CURRENT {UsbSubgroupGuid} {UsbSelectiveSuspendGuid} {value}",
                 cancellationToken
             )
             .ConfigureAwait(false);
-        var (dcCode, _) = await RunProcessCaptureAsync(
+        var (dcCode, _, _) = await RunProcessCaptureAsync(
                 "powercfg.exe",
                 $"/setdcvalueindex SCHEME_CURRENT {UsbSubgroupGuid} {UsbSelectiveSuspendGuid} {value}",
                 cancellationToken
             )
             .ConfigureAwait(false);
-        var (activeCode, _) = await RunProcessCaptureAsync(
+        var (activeCode, _, _) = await RunProcessCaptureAsync(
                 "powercfg.exe",
                 "/setactive SCHEME_CURRENT",
                 cancellationToken
@@ -227,7 +272,19 @@ public sealed partial class WifiDiagnosticsService
             : null;
     }
 
-    private static async Task<(int ExitCode, string Output)> RunProcessCaptureAsync(
+    private static Encoding GetOemEncoding()
+    {
+        try
+        {
+            return Encoding.GetEncoding(CultureInfo.CurrentCulture.TextInfo.OEMCodePage);
+        }
+        catch
+        {
+            return Encoding.UTF8;
+        }
+    }
+
+    private static async Task<(int ExitCode, string Output, string Error)> RunProcessCaptureAsync(
         string fileName,
         string arguments,
         CancellationToken cancellationToken
@@ -235,35 +292,43 @@ public sealed partial class WifiDiagnosticsService
     {
         try
         {
+            var oemEncoding = GetOemEncoding();
             var psi = new ProcessStartInfo
             {
                 FileName = fileName,
                 Arguments = arguments,
                 RedirectStandardOutput = true,
                 RedirectStandardError = true,
+                StandardOutputEncoding = oemEncoding,
+                StandardErrorEncoding = oemEncoding,
                 UseShellExecute = false,
                 CreateNoWindow = true,
             };
 
             using var process = Process.Start(psi);
             if (process is null)
-                return (-1, string.Empty);
+                return (-1, string.Empty, string.Empty);
 
             var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-            await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-            var stdout = await stdoutTask.ConfigureAwait(false);
-            return (process.ExitCode, stdout);
+            var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
+            var waitTask = process.WaitForExitAsync(cancellationToken);
+            await Task.WhenAll(stdoutTask, stderrTask, waitTask).ConfigureAwait(false);
+            return (
+                process.ExitCode,
+                await stdoutTask.ConfigureAwait(false),
+                await stderrTask.ConfigureAwait(false)
+            );
         }
         catch (OperationCanceledException)
         {
             throw;
         }
-        catch
+        catch (Exception ex)
         {
-            return (-1, string.Empty);
+            return (-1, string.Empty, ex.Message);
         }
     }
 
-    [GeneratedRegex(@"Current AC Power Setting Index:\s*0x([0-9a-fA-F]+)", RegexOptions.IgnoreCase)]
-    private static partial Regex AcIndexRegex();
+    [GeneratedRegex(@":\s*0x([0-9a-fA-F]{1,8})\b")]
+    private static partial Regex HexSettingIndexRegex();
 }
