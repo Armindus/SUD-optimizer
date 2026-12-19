@@ -2,6 +2,7 @@ using System.IO;
 using Microsoft.Extensions.Logging;
 using optimizerDuck.Domain.Execution;
 using optimizerDuck.Services.System.Primitives;
+using optimizerDuck.SudModules.Nvidia.Services;
 using Wpf.Ui.Controls;
 using CleanupItem = optimizerDuck.Domain.Optimizations.Models.Cleanup.CleanupItem;
 
@@ -44,7 +45,7 @@ public class DiskCleanupService
         );
         var systemDrive = Path.GetPathRoot(windowsDir) ?? "C:\\";
 
-        return
+        List<CleanupItem> items =
         [
             new CleanupItem
             {
@@ -113,6 +114,27 @@ public class DiskCleanupService
                 Icon = SymbolRegular.Building24,
             },
         ];
+
+        foreach (
+            var descriptor in NvidiaShaderCacheService.GetDefaultTargetDescriptors(localAppData)
+        )
+        {
+            items.Add(
+                new CleanupItem
+                {
+                    Id = descriptor.Id,
+                    NameKey = string.Empty,
+                    DescriptionKey = string.Empty,
+                    FallbackName = descriptor.DisplayName,
+                    FallbackDescription = descriptor.Description,
+                    Path = descriptor.Path,
+                    Icon = SymbolRegular.DeveloperBoard24,
+                    IsSelected = false,
+                }
+            );
+        }
+
+        return items;
     }
 
     /// <summary>

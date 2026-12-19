@@ -33,21 +33,33 @@ public partial class CleanupItem : LocalizedObject
     public required string Id { get; init; }
 
     /// <summary>
-    ///     Gets the display name resolved from <see cref="NameKey" /> for the current culture.
+    ///     Gets the display name resolved from <see cref="NameKey" /> for the current culture,
+    ///     falling back to <see cref="FallbackName" /> when no resource key is set.
     /// </summary>
-    public string Name => Loc.Instance[NameKey];
+    public string Name =>
+        !string.IsNullOrEmpty(NameKey) ? Loc.Instance[NameKey] : FallbackName ?? string.Empty;
 
     /// <summary>
     ///     Gets the description resolved from <see cref="DescriptionKey" /> for the
-    ///     current culture.
+    ///     current culture, falling back to <see cref="FallbackDescription" /> when no
+    ///     resource key is set.
     /// </summary>
-    public string Description => Loc.Instance[DescriptionKey];
+    public string Description =>
+        !string.IsNullOrEmpty(DescriptionKey)
+            ? Loc.Instance[DescriptionKey]
+            : FallbackDescription ?? string.Empty;
 
     /// <summary>Resource key that localizes <see cref="Name" />.</summary>
     public string NameKey { get; init; } = string.Empty;
 
     /// <summary>Resource key that localizes <see cref="Description" />.</summary>
     public string DescriptionKey { get; init; } = string.Empty;
+
+    /// <summary>Fallback display name used when <see cref="NameKey" /> is empty.</summary>
+    public string? FallbackName { get; init; }
+
+    /// <summary>Fallback description used when <see cref="DescriptionKey" /> is empty.</summary>
+    public string? FallbackDescription { get; init; }
 
     public required string Path { get; init; }
 
