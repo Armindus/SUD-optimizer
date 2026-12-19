@@ -146,6 +146,16 @@ public sealed partial class CpuHogRadarService
         ),
     ];
 
+    private static readonly string[] NonAntivirusCompanionTokens =
+    [
+        "Browser",
+        "VPN",
+        "Cleanup",
+        "Driver Updater",
+        "Password",
+        "BreachGuard",
+    ];
+
     private static readonly MatchRule[] RgbSuiteRules =
     [
         new(
@@ -293,6 +303,7 @@ public sealed partial class CpuHogRadarService
             .Where(app =>
                 !app.Contains("Windows Defender", StringComparison.OrdinalIgnoreCase)
                 && !app.Contains("Microsoft Defender", StringComparison.OrdinalIgnoreCase)
+                && !IsNonAntivirusCompanionApp(app)
             )
             .ToList();
         AddConflictGroup(
@@ -366,7 +377,8 @@ public sealed partial class CpuHogRadarService
         {
             entries = LoadStrict(storePath);
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        catch (Exception ex)
+            when (ex is IOException or UnauthorizedAccessException or JsonException)
         {
             return new CpuHogActionResult(
                 false,
@@ -413,7 +425,7 @@ public sealed partial class CpuHogRadarService
         CancellationToken cancellationToken
     )
     {
-        var (exists, _, startupState) = _readServiceState(item.TargetName);
+        var (exists, isActive, startupState) = _readServiceState(item.TargetName);
         if (!exists)
         {
             return new CpuHogActionResult(
@@ -428,6 +440,18 @@ public sealed partial class CpuHogRadarService
                 false,
                 $"Não foi possível ler o modo de inicialização do serviço '{item.TargetName}'."
             );
+        }
+
+        if (
+            !isActive
+            || string.Equals(
+                startupState,
+                nameof(ServiceStartupType.Disabled),
+                StringComparison.OrdinalIgnoreCase
+            )
+        )
+        {
+            return new CpuHogActionResult(true, null);
         }
 
         var (succeeded, error) = await _setServiceState(
@@ -479,6 +503,9 @@ public sealed partial class CpuHogRadarService
                 $"A tarefa agendada '{item.TargetName}' não foi encontrada neste computador."
             );
         }
+
+        if (!isEnabled)
+            return new CpuHogActionResult(true, null);
 
         var (succeeded, error) = await _setTaskEnabled(item.TargetName, false, cancellationToken);
         if (!succeeded)
@@ -614,6 +641,11 @@ public sealed partial class CpuHogRadarService
         }
     }
 
+    private static bool IsNonAntivirusCompanionApp(string appName) =>
+        NonAntivirusCompanionTokens.Any(token =>
+            appName.Contains(token, StringComparison.OrdinalIgnoreCase)
+        );
+
     private static void AddConflictGroup(
         List<DuplicateAppGroup> groups,
         IReadOnlyList<string> installedApps,
@@ -682,7 +714,7 @@ public sealed partial class CpuHogRadarService
         {
             try
             {
-                return LoadNoBackupUnsafe(storePath);
+                return LoadNoBackupUnsafe(storePath, allowCorruptAsEmpty: true);
             }
             catch
             {
@@ -695,11 +727,14 @@ public sealed partial class CpuHogRadarService
     {
         lock (_storeLock)
         {
-            return LoadNoBackupUnsafe(storePath);
+            return LoadNoBackupUnsafe(storePath, allowCorruptAsEmpty: false);
         }
     }
 
-    private static Dictionary<string, CpuHogUndoEntry> LoadNoBackupUnsafe(string storePath)
+    private static Dictionary<string, CpuHogUndoEntry> LoadNoBackupUnsafe(
+        string storePath,
+        bool allowCorruptAsEmpty
+    )
     {
         if (!File.Exists(storePath))
             return CreateEmptyStore();
@@ -718,7 +753,7 @@ public sealed partial class CpuHogRadarService
                 ? CreateEmptyStore()
                 : new Dictionary<string, CpuHogUndoEntry>(parsed, StringComparer.OrdinalIgnoreCase);
         }
-        catch (JsonException)
+        catch (JsonException) when (allowCorruptAsEmpty)
         {
             return CreateEmptyStore();
         }
@@ -865,7 +900,8 @@ public sealed partial class CpuHogRadarService
             // Stop is best-effort once startup mode is already Disabled so undo remains tracked.
             try
             {
-                _ = await RunScAsync(["stop", serviceName], CancellationToken.None);
+                using var stopCts = new CancellationTokenSource(TimeSpan.FromSeconds(10));
+                _ = await RunScAsync(["stop", serviceName], stopCts.Token);
             }
             catch
             {
@@ -919,10 +955,12 @@ public sealed partial class CpuHogRadarService
 
         using (process)
         {
+            Task<string>? stdoutTask = null;
+            Task<string>? stderrTask = null;
             try
             {
-                var stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
-                var stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
+                stdoutTask = process.StandardOutput.ReadToEndAsync(cancellationToken);
+                stderrTask = process.StandardError.ReadToEndAsync(cancellationToken);
                 await process.WaitForExitAsync(cancellationToken);
 
                 var stdout = await stdoutTask;
@@ -932,22 +970,38 @@ public sealed partial class CpuHogRadarService
             }
             catch (OperationCanceledException)
             {
-                try
-                {
-                    process.Kill(entireProcessTree: true);
-                }
-                catch
-                {
-                    // Best-effort process cleanup on cancellation.
-                }
-
+                TryKillProcess(process);
+                await ObserveStreamTasksAsync(stdoutTask, stderrTask);
                 throw;
             }
             catch (Exception ex)
             {
+                TryKillProcess(process);
+                await ObserveStreamTasksAsync(stdoutTask, stderrTask);
                 return (-1, ex.Message);
             }
         }
+    }
+
+    private static void TryKillProcess(Process process)
+    {
+        try
+        {
+            process.Kill(entireProcessTree: true);
+        }
+        catch
+        {
+            // Best-effort process cleanup.
+        }
+    }
+
+    private static async Task ObserveStreamTasksAsync(Task? stdoutTask, Task? stderrTask)
+    {
+        if (stdoutTask is not null)
+            await stdoutTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
+        if (stderrTask is not null)
+            await stderrTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     private static (bool Exists, bool IsEnabled) ReadLiveTaskState(string targetName)
@@ -955,7 +1009,7 @@ public sealed partial class CpuHogRadarService
         try
         {
             using var ts = new TaskService();
-            var task = FindTask(ts, targetName);
+            using var task = FindTask(ts, targetName);
             return task is null ? (false, false) : (true, task.Enabled);
         }
         catch
@@ -975,7 +1029,7 @@ public sealed partial class CpuHogRadarService
         try
         {
             using var ts = new TaskService();
-            var task = FindTask(ts, targetName);
+            using var task = FindTask(ts, targetName);
             if (task is null)
             {
                 return Task.FromResult<(bool, string?)>(
@@ -1009,22 +1063,95 @@ public sealed partial class CpuHogRadarService
             // Fall through to recursive lookup by task name.
         }
 
-        return FindTaskInFolder(ts.RootFolder, targetName);
+        ScheduledTask? bestExact = null;
+        ScheduledTask? bestPrefix = null;
+        try
+        {
+            using var rootFolder = ts.RootFolder;
+            CollectBestTaskMatch(rootFolder, targetName, ref bestExact, ref bestPrefix);
+            if (bestExact is not null)
+            {
+                bestPrefix?.Dispose();
+                bestPrefix = null;
+                return bestExact;
+            }
+
+            return bestPrefix;
+        }
+        catch
+        {
+            bestExact?.Dispose();
+            bestPrefix?.Dispose();
+            throw;
+        }
     }
 
-    private static ScheduledTask? FindTaskInFolder(TaskFolder folder, string targetName)
+    private static void CollectBestTaskMatch(
+        TaskFolder folder,
+        string targetName,
+        ref ScheduledTask? bestExact,
+        ref ScheduledTask? bestPrefix
+    )
     {
         try
         {
-            foreach (var task in folder.Tasks)
+            using var tasks = folder.Tasks;
+            foreach (var task in tasks)
             {
-                if (
-                    string.Equals(task.Name, targetName, StringComparison.OrdinalIgnoreCase)
-                    || task.Path.EndsWith($"\\{targetName}", StringComparison.OrdinalIgnoreCase)
-                    || task.Name.StartsWith($"{targetName} ", StringComparison.OrdinalIgnoreCase)
-                )
+                var keep = false;
+                try
                 {
-                    return task;
+                    var isExact =
+                        string.Equals(task.Name, targetName, StringComparison.OrdinalIgnoreCase)
+                        || task.Path.EndsWith($"\\{targetName}", StringComparison.OrdinalIgnoreCase);
+
+                    if (isExact)
+                    {
+                        if (
+                            bestExact is null
+                            || string.Compare(
+                                task.Path,
+                                bestExact.Path,
+                                StringComparison.OrdinalIgnoreCase
+                            ) < 0
+                        )
+                        {
+                            bestExact?.Dispose();
+                            bestExact = task;
+                            keep = true;
+                        }
+                    }
+                    else if (
+                        bestExact is null
+                        && task.Name.StartsWith(
+                            $"{targetName} ",
+                            StringComparison.OrdinalIgnoreCase
+                        )
+                    )
+                    {
+                        if (
+                            bestPrefix is null
+                            || string.Compare(
+                                task.Path,
+                                bestPrefix.Path,
+                                StringComparison.OrdinalIgnoreCase
+                            ) < 0
+                        )
+                        {
+                            bestPrefix?.Dispose();
+                            bestPrefix = task;
+                            keep = true;
+                        }
+                    }
+                }
+                catch
+                {
+                    // Ignore tasks whose metadata cannot be read.
+                }
+                finally
+                {
+                    if (!keep)
+                        task.Dispose();
                 }
             }
         }
@@ -1035,19 +1162,19 @@ public sealed partial class CpuHogRadarService
 
         try
         {
-            foreach (var subFolder in folder.SubFolders)
+            using var subFolders = folder.SubFolders;
+            foreach (var subFolder in subFolders)
             {
-                var match = FindTaskInFolder(subFolder, targetName);
-                if (match is not null)
-                    return match;
+                using (subFolder)
+                {
+                    CollectBestTaskMatch(subFolder, targetName, ref bestExact, ref bestPrefix);
+                }
             }
         }
         catch
         {
             // Ignore inaccessible subfolders.
         }
-
-        return null;
     }
 
     private static IReadOnlyList<string> ReadLiveInstalledAppNames()
@@ -1067,8 +1194,30 @@ public sealed partial class CpuHogRadarService
                     try
                     {
                         using var childKey = rootKey.OpenSubKey(childName);
+                        if (childKey is null)
+                            continue;
+
+                        if (childKey.GetValue("SystemComponent") is int systemComponent && systemComponent == 1)
+                            continue;
+
                         if (
-                            childKey?.GetValue("DisplayName") is string displayName
+                            childKey.GetValue("ReleaseType") is string releaseType
+                            && !string.IsNullOrWhiteSpace(releaseType)
+                        )
+                        {
+                            continue;
+                        }
+
+                        if (
+                            childKey.GetValue("ParentKeyName") is string parentKeyName
+                            && !string.IsNullOrWhiteSpace(parentKeyName)
+                        )
+                        {
+                            continue;
+                        }
+
+                        if (
+                            childKey.GetValue("DisplayName") is string displayName
                             && !string.IsNullOrWhiteSpace(displayName)
                         )
                         {

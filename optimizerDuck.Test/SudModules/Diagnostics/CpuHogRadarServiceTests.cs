@@ -227,7 +227,10 @@ public sealed class CpuHogRadarServiceTests : IDisposable
         Assert.Null(revertResult.ErrorMessage);
         Assert.Equal("Automatic", currentStartup);
         Assert.Empty(ReadUndoStore());
-        Assert.Equal(("ESRV_SVC_QUEENCREEK", "Automatic"), setCalls.Last());
+        Assert.Equal(
+            [("ESRV_SVC_QUEENCREEK", "Disabled"), ("ESRV_SVC_QUEENCREEK", "Automatic")],
+            setCalls
+        );
     }
 
     [Fact]
@@ -466,6 +469,142 @@ public sealed class CpuHogRadarServiceTests : IDisposable
         Assert.False(result.Succeeded);
         Assert.Contains("Restore denied", result.ErrorMessage);
         Assert.True(ReadUndoStore().ContainsKey("svc:ESRV_SVC_QUEENCREEK"));
+    }
+
+    [Fact]
+    public async Task RevertCpuHog_WhenUndoStoreContainsCorruptJson_ReturnsStoreErrorNotMissingBaseline()
+    {
+        File.WriteAllText(_undoStorePath, "{ invalid json", Encoding.UTF8);
+
+        var setterInvoked = false;
+        var service = CreateService(
+            readServiceState: name =>
+                name == "ESRV_SVC_QUEENCREEK"
+                    ? (true, true, "Automatic")
+                    : (false, false, null),
+            setServiceState: (_, _, _) =>
+            {
+                setterInvoked = true;
+                return Task.FromResult<(bool, string?)>((true, null));
+            }
+        );
+
+        // Scan must stay non-throwing even when the store is malformed.
+        var scan = service.ScanCpuHogs(_undoStorePath);
+        Assert.Single(scan);
+
+        var result = await service.RevertCpuHogAsync(
+            "svc:ESRV_SVC_QUEENCREEK",
+            _undoStorePath,
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.False(result.Succeeded);
+        Assert.False(setterInvoked);
+        Assert.False(string.IsNullOrWhiteSpace(result.ErrorMessage));
+        Assert.DoesNotContain(
+            "Nenhum ponto de reversão",
+            result.ErrorMessage,
+            StringComparison.OrdinalIgnoreCase
+        );
+        Assert.Contains(
+            "Não foi possível ler o arquivo de reversão",
+            result.ErrorMessage,
+            StringComparison.OrdinalIgnoreCase
+        );
+        // LoadStrict must not create corrupt backup files.
+        Assert.Empty(Directory.GetFiles(_tempDir, "*.corrupt-*.bak"));
+    }
+
+    [Fact]
+    public async Task DisableCpuHog_WhenAlreadyDisabled_ReturnsSuccessWithoutCallingSetterOrWritingUndoBaseline()
+    {
+        var serviceSetterCalled = false;
+        var taskSetterCalled = false;
+
+        var service = CreateService(
+            readServiceState: name =>
+                name == "ESRV_SVC_QUEENCREEK"
+                    ? (true, false, "Disabled")
+                    : (false, false, null),
+            setServiceState: (_, _, _) =>
+            {
+                serviceSetterCalled = true;
+                return Task.FromResult<(bool, string?)>((true, null));
+            },
+            readTaskState: name =>
+                name == "P508PowerAgent_sdk" ? (true, false) : (false, false),
+            setTaskEnabled: (_, _, _) =>
+            {
+                taskSetterCalled = true;
+                return Task.FromResult<(bool, string?)>((true, null));
+            }
+        );
+
+        var serviceItem = new CpuHogItem(
+            "svc:ESRV_SVC_QUEENCREEK",
+            "Intel Energy Server / Telemetry",
+            CpuHogTargetKind.WindowsService,
+            "ESRV_SVC_QUEENCREEK",
+            "Telemetria Intel",
+            "Reason",
+            false,
+            false
+        );
+        var taskItem = new CpuHogItem(
+            "task:P508PowerAgent_sdk",
+            "ASUS Armoury Power Agent",
+            CpuHogTargetKind.ScheduledTask,
+            "P508PowerAgent_sdk",
+            "Bloatware Fabricante",
+            "Reason",
+            false,
+            false
+        );
+
+        var serviceResult = await service.DisableCpuHogAsync(
+            serviceItem,
+            _undoStorePath,
+            TestContext.Current.CancellationToken
+        );
+        var taskResult = await service.DisableCpuHogAsync(
+            taskItem,
+            _undoStorePath,
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.True(serviceResult.Succeeded);
+        Assert.Null(serviceResult.ErrorMessage);
+        Assert.True(taskResult.Succeeded);
+        Assert.Null(taskResult.ErrorMessage);
+        Assert.False(serviceSetterCalled);
+        Assert.False(taskSetterCalled);
+        Assert.False(File.Exists(_undoStorePath));
+    }
+
+    [Fact]
+    public void DetectDuplicateApps_ExcludesAvastAndAvgCompanionAppsFromAntivirusConflict()
+    {
+        var service = CreateService();
+
+        var installedApps = new[]
+        {
+            "Norton 360",
+            "Avast Secure Browser",
+            "AVG Secure Browser",
+            "Avast Cleanup Premium",
+            "AVG Driver Updater",
+            "Norton Password Manager",
+            "Avast BreachGuard",
+            "Kaspersky VPN",
+        };
+
+        var groups = service.DetectDuplicateApps(installedApps);
+
+        Assert.DoesNotContain(
+            groups,
+            g => g.FamilyName.Contains("Antivírus", StringComparison.OrdinalIgnoreCase)
+        );
     }
 
     private Dictionary<string, CpuHogUndoEntry> ReadUndoStore()
