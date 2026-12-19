@@ -28,14 +28,15 @@ public static class DiagnosticSessionStore
         var resolvedPath = ResolvePath(path);
         lock (_storeLock)
         {
-            return LoadUnsafe(resolvedPath);
+            return LoadUnsafe(resolvedPath).Session;
         }
     }
 
     /// <summary>
     ///     Records a scan snapshot into the active session. The first snapshot initializes
     ///     <see cref="DiagnosticSession.Before"/>; subsequent snapshots preserve Before and update
-    ///     <see cref="DiagnosticSession.After"/>.
+    ///     <see cref="DiagnosticSession.After"/>. When an existing file cannot be read, returns an
+    ///     in-memory session without overwriting disk.
     /// </summary>
     public static DiagnosticSession RecordSnapshot(
         DiagnosticSnapshot snapshot,
@@ -47,9 +48,12 @@ public static class DiagnosticSessionStore
 
         lock (_storeLock)
         {
-            var existing = LoadUnsafe(resolvedPath);
+            var loadResult = LoadUnsafe(resolvedPath);
+            if (loadResult.Status == SessionLoadStatus.Unreadable)
+                return CreateNewSession(snapshot);
+
             var updated =
-                existing is not null
+                loadResult.Status == SessionLoadStatus.Loaded && loadResult.Session is { } existing
                     ? existing with { After = snapshot }
                     : CreateNewSession(snapshot);
 
@@ -110,31 +114,49 @@ public static class DiagnosticSessionStore
             After: null
         );
 
-    private static DiagnosticSession? LoadUnsafe(string path)
+    private static SessionLoadResult LoadUnsafe(string path)
     {
         try
         {
             if (!File.Exists(path))
-                return null;
+                return new SessionLoadResult(SessionLoadStatus.Missing, null);
 
             var json = File.ReadAllText(path, Encoding.UTF8);
             if (string.IsNullOrWhiteSpace(json))
-                return null;
+                return new SessionLoadResult(SessionLoadStatus.Corrupt, null);
 
             var session = JsonSerializer.Deserialize<DiagnosticSession>(json, _jsonOptions);
-            return session is not null && session.Before is not null ? session : null;
+            return session is not null && session.Before is not null
+                ? new SessionLoadResult(SessionLoadStatus.Loaded, session)
+                : new SessionLoadResult(SessionLoadStatus.Corrupt, null);
+        }
+        catch (Exception ex) when (ex is FileNotFoundException or DirectoryNotFoundException)
+        {
+            return new SessionLoadResult(SessionLoadStatus.Missing, null);
+        }
+        catch (JsonException)
+        {
+            return new SessionLoadResult(SessionLoadStatus.Corrupt, null);
         }
         catch (Exception ex)
-            when (ex
-                    is IOException
-                        or UnauthorizedAccessException
-                        or JsonException
-                        or ArgumentException
-            )
+            when (ex is IOException or UnauthorizedAccessException or ArgumentException)
         {
-            return null;
+            return new SessionLoadResult(SessionLoadStatus.Unreadable, null);
         }
     }
+
+    private enum SessionLoadStatus
+    {
+        Missing,
+        Loaded,
+        Corrupt,
+        Unreadable,
+    }
+
+    private readonly record struct SessionLoadResult(
+        SessionLoadStatus Status,
+        DiagnosticSession? Session
+    );
 
     private static void TryWriteUnsafe(string path, DiagnosticSession session)
     {

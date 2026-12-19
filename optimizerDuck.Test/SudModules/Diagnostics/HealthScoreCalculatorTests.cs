@@ -371,23 +371,86 @@ public sealed class HealthScoreCalculatorTests : IDisposable
     }
 
     [Fact]
+    public void Compare_WhenOnlyOneSnapshotDisconnected_OmitsNatTopologyDelta()
+    {
+        var before = CreateHealthyNvidiaWifiSnapshot() with
+        {
+            NatTopology = NatTopology.Disconnected,
+        };
+        var after = before with
+        {
+            CapturedAtUtc = before.CapturedAtUtc.AddMinutes(5),
+            NatTopology = NatTopology.DoubleNat,
+        };
+
+        var report = HealthScoreCalculator.Compare(before, after);
+
+        Assert.DoesNotContain(
+            report.MetricDeltas,
+            d => d.Label.Contains("NAT", StringComparison.OrdinalIgnoreCase)
+        );
+
+        var reverseReport = HealthScoreCalculator.Compare(after, before);
+        Assert.DoesNotContain(
+            reverseReport.MetricDeltas,
+            d => d.Label.Contains("NAT", StringComparison.OrdinalIgnoreCase)
+        );
+    }
+
+    [Fact]
     public void DiagnosticSessionStore_LockedFile_NeverThrows()
     {
-        Directory.CreateDirectory(Path.GetDirectoryName(_sessionPath)!);
-        File.WriteAllText(_sessionPath, "{}", Encoding.UTF8);
+        var baseline = CreateHealthyNvidiaWifiSnapshot() with { MachineName = "PC-BASELINE" };
+        var baselineSession = DiagnosticSessionStore.RecordSnapshot(baseline, _sessionPath);
 
-        var snapshot = CreateHealthyNvidiaWifiSnapshot();
+        var duringLock = baseline with
+        {
+            CapturedAtUtc = baseline.CapturedAtUtc.AddMinutes(5),
+            MachineName = "PC-DURING-LOCK",
+        };
         using (new FileStream(_sessionPath, FileMode.Open, FileAccess.ReadWrite, FileShare.None))
         {
             Assert.Null(DiagnosticSessionStore.Load(_sessionPath));
-            var recorded = DiagnosticSessionStore.RecordSnapshot(snapshot, _sessionPath);
-            Assert.Equal(snapshot, recorded.Before);
+            var recorded = DiagnosticSessionStore.RecordSnapshot(duringLock, _sessionPath);
+            Assert.Equal(duringLock, recorded.Before);
 
-            var started = DiagnosticSessionStore.StartNewSession(snapshot, _sessionPath);
-            Assert.Equal(snapshot, started.Before);
+            var started = DiagnosticSessionStore.StartNewSession(duringLock, _sessionPath);
+            Assert.Equal(duringLock, started.Before);
 
             DiagnosticSessionStore.ClearSession(_sessionPath);
         }
+
+        var reloadedAfterUnlock = DiagnosticSessionStore.Load(_sessionPath);
+        Assert.NotNull(reloadedAfterUnlock);
+        Assert.Equal(baselineSession.SessionId, reloadedAfterUnlock.SessionId);
+        AssertSnapshotEqual(baseline, reloadedAfterUnlock.Before);
+        Assert.Null(reloadedAfterUnlock.After);
+    }
+
+    [Fact]
+    public void DiagnosticSessionStore_RecordSnapshot_WhenReadDeniedWithDeleteShare_DoesNotOverwriteBaseline()
+    {
+        var baseline = CreateHealthyNvidiaWifiSnapshot() with { MachineName = "PC-BASELINE" };
+        var baselineSession = DiagnosticSessionStore.RecordSnapshot(baseline, _sessionPath);
+
+        var duringLock = baseline with
+        {
+            CapturedAtUtc = baseline.CapturedAtUtc.AddMinutes(5),
+            MachineName = "PC-OVERWRITE-ATTEMPT",
+        };
+        using (new FileStream(_sessionPath, FileMode.Open, FileAccess.ReadWrite, FileShare.Delete))
+        {
+            Assert.Null(DiagnosticSessionStore.Load(_sessionPath));
+            var recorded = DiagnosticSessionStore.RecordSnapshot(duringLock, _sessionPath);
+            Assert.Equal(duringLock, recorded.Before);
+            Assert.Null(recorded.After);
+        }
+
+        var reloadedAfterUnlock = DiagnosticSessionStore.Load(_sessionPath);
+        Assert.NotNull(reloadedAfterUnlock);
+        Assert.Equal(baselineSession.SessionId, reloadedAfterUnlock.SessionId);
+        AssertSnapshotEqual(baseline, reloadedAfterUnlock.Before);
+        Assert.Null(reloadedAfterUnlock.After);
     }
 
     private static void AssertSnapshotEqual(

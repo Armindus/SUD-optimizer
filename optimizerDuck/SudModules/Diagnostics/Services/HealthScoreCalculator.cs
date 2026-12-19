@@ -143,7 +143,7 @@ public static class HealthScoreCalculator
 
         if (
             before.NatTopology != NatTopology.Disconnected
-            || after.NatTopology != NatTopology.Disconnected
+            && after.NatTopology != NatTopology.Disconnected
         )
         {
             deltas.Add(
