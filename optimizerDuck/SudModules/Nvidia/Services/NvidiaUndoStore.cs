@@ -49,7 +49,7 @@ public static class NvidiaUndoStore
 
         lock (_storeLock)
         {
-            var state = LoadUnsafe(storePath);
+            var state = LoadForMutationUnsafe(storePath);
             if (state.GlobalSettings.TryGetValue(settingId, out var existing))
             {
                 return existing;
@@ -77,7 +77,7 @@ public static class NvidiaUndoStore
 
         lock (_storeLock)
         {
-            var state = LoadUnsafe(storePath);
+            var state = LoadForMutationUnsafe(storePath);
             if (state.GameProfiles.TryGetValue(gameKey, out var existing))
             {
                 return existing;
@@ -102,7 +102,7 @@ public static class NvidiaUndoStore
 
         lock (_storeLock)
         {
-            return LoadUnsafe(storePath);
+            return LoadForReadUnsafe(storePath);
         }
     }
 
@@ -119,7 +119,7 @@ public static class NvidiaUndoStore
                 return;
             }
 
-            var state = LoadUnsafe(storePath);
+            var state = LoadForMutationUnsafe(storePath);
             var removed = false;
             foreach (var settingId in settingIds)
             {
@@ -152,7 +152,7 @@ public static class NvidiaUndoStore
                 return;
             }
 
-            var state = LoadUnsafe(storePath);
+            var state = LoadForMutationUnsafe(storePath);
             if (state.GameProfiles.Remove(gameKey))
             {
                 WriteUnsafe(storePath, state);
@@ -166,7 +166,7 @@ public static class NvidiaUndoStore
             new Dictionary<string, NvDrsGameProfileBackup>(StringComparer.OrdinalIgnoreCase)
         );
 
-    private static NvidiaUndoState LoadUnsafe(string storePath)
+    private static NvidiaUndoState LoadForReadUnsafe(string storePath)
     {
         try
         {
@@ -182,32 +182,72 @@ public static class NvidiaUndoStore
             }
 
             var parsed = JsonSerializer.Deserialize<NvidiaUndoState>(json, _jsonOptions);
-            if (parsed is null)
-            {
-                return CreateEmptyState();
-            }
-
-            var global =
-                parsed.GlobalSettings is null
-                    ? new Dictionary<uint, NvDrsSettingBackup>()
-                    : new Dictionary<uint, NvDrsSettingBackup>(parsed.GlobalSettings);
-
-            var games =
-                parsed.GameProfiles is null
-                    ? new Dictionary<string, NvDrsGameProfileBackup>(
-                        StringComparer.OrdinalIgnoreCase
-                    )
-                    : new Dictionary<string, NvDrsGameProfileBackup>(
-                        parsed.GameProfiles,
-                        StringComparer.OrdinalIgnoreCase
-                    );
-
-            return new NvidiaUndoState(global, games);
+            return parsed is null ? CreateEmptyState() : NormalizeState(parsed);
         }
         catch
         {
             return CreateEmptyState();
         }
+    }
+
+    private static NvidiaUndoState LoadForMutationUnsafe(string storePath)
+    {
+        if (!File.Exists(storePath))
+        {
+            return CreateEmptyState();
+        }
+
+        var json = File.ReadAllText(storePath, Encoding.UTF8);
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return CreateEmptyState();
+        }
+
+        try
+        {
+            var parsed = JsonSerializer.Deserialize<NvidiaUndoState>(json, _jsonOptions);
+            if (parsed is not null)
+            {
+                return NormalizeState(parsed);
+            }
+        }
+        catch (JsonException)
+        {
+            // Preserve the corrupt file before starting a fresh store below.
+        }
+
+        PreserveCorruptStoreBackupUnsafe(storePath);
+        return CreateEmptyState();
+    }
+
+    private static NvidiaUndoState NormalizeState(NvidiaUndoState parsed)
+    {
+        var global =
+            parsed.GlobalSettings is null
+                ? new Dictionary<uint, NvDrsSettingBackup>()
+                : new Dictionary<uint, NvDrsSettingBackup>(parsed.GlobalSettings);
+
+        var games =
+            parsed.GameProfiles is null
+                ? new Dictionary<string, NvDrsGameProfileBackup>(StringComparer.OrdinalIgnoreCase)
+                : new Dictionary<string, NvDrsGameProfileBackup>(
+                    parsed.GameProfiles,
+                    StringComparer.OrdinalIgnoreCase
+                );
+
+        return new NvidiaUndoState(global, games);
+    }
+
+    private static void PreserveCorruptStoreBackupUnsafe(string storePath)
+    {
+        var fullPath = Path.GetFullPath(storePath);
+        var backupPath = $"{fullPath}.corrupt-{DateTime.UtcNow:yyyyMMddHHmmssfff}.bak";
+        if (File.Exists(backupPath))
+        {
+            backupPath = $"{fullPath}.corrupt-{DateTime.UtcNow:yyyyMMddHHmmssfff}-{Guid.NewGuid():N}.bak";
+        }
+
+        File.Copy(fullPath, backupPath, overwrite: false);
     }
 
     private static void WriteUnsafe(string storePath, NvidiaUndoState state)

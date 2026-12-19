@@ -132,6 +132,7 @@ public sealed partial class NvidiaProfileService
             [
                 Path.Combine("Epic Games", "rocketleague", "Binaries", "Win64", "RocketLeague.exe"),
                 Path.Combine("rocketleague", "Binaries", "Win64", "RocketLeague.exe"),
+                Path.Combine("Binaries", "Win64", "RocketLeague.exe"),
                 Path.Combine(
                     "steamapps",
                     "common",
@@ -375,13 +376,29 @@ public sealed partial class NvidiaProfileService
 
         var storePath = ResolveUndoStorePath(undoStorePath);
         var undoState = NvidiaUndoStore.Load(storePath);
-        var displayName = Path.GetFileNameWithoutExtension(fileName);
-        var gameId = $"custom:{fileName}";
-        var profileName = displayName;
+
+        string gameId;
+        string displayName;
+        string profileName;
+        string executableName;
+        if (FindKnownGameByExecutablePath(fullPath, fileName) is { } knownGame)
+        {
+            gameId = knownGame.GameId;
+            displayName = knownGame.DisplayName;
+            profileName = knownGame.DefaultProfileName;
+            executableName = knownGame.ExecutableName;
+        }
+        else
+        {
+            displayName = Path.GetFileNameWithoutExtension(fileName);
+            gameId = $"custom:{fileName}";
+            profileName = displayName;
+            executableName = fileName;
+        }
 
         var currentRead = _drsClient.ReadAppDwordSetting(
             profileName,
-            fileName,
+            executableName,
             NvApiDrsConstants.PreferredPstateId
         );
 
@@ -389,7 +406,7 @@ public sealed partial class NvidiaProfileService
             gameId,
             displayName,
             profileName,
-            fileName,
+            executableName,
             fullPath,
             MapDwordToPowerMode(currentRead),
             undoState.GameProfiles.ContainsKey(gameId)
@@ -541,6 +558,39 @@ public sealed partial class NvidiaProfileService
         NvidiaUndoStore.RemoveGameKey(storePath, gameId);
         error = null;
         return true;
+    }
+
+    private static KnownGameDefinition? FindKnownGameByExecutablePath(
+        string fullPath,
+        string fileName
+    )
+    {
+        foreach (var game in KnownGames)
+        {
+            var normalizedTarget = game
+                .ExecutableName.Replace('/', Path.DirectorySeparatorChar)
+                .Replace('\\', Path.DirectorySeparatorChar);
+
+            if (normalizedTarget.Contains(Path.DirectorySeparatorChar))
+            {
+                if (
+                    fullPath.EndsWith(
+                        Path.DirectorySeparatorChar + normalizedTarget,
+                        StringComparison.OrdinalIgnoreCase
+                    )
+                    || fullPath.Equals(normalizedTarget, StringComparison.OrdinalIgnoreCase)
+                )
+                {
+                    return game;
+                }
+            }
+            else if (fileName.Equals(normalizedTarget, StringComparison.OrdinalIgnoreCase))
+            {
+                return game;
+            }
+        }
+
+        return null;
     }
 
     private static string ResolveUndoStorePath(string? undoStorePath) =>

@@ -374,6 +374,141 @@ public class NvidiaProfileServiceTests : IDisposable
         Assert.Empty(state.GlobalSettings);
     }
 
+    [Fact]
+    public void NvidiaUndoStore_CorruptStoreOnMutation_PreservesCorruptBackupBeforeWriting()
+    {
+        var undoPath = Path.Combine(_tempRoot, "sud-nvidia-undo.json");
+        const string corruptPayload = "{ broken json payload";
+        File.WriteAllText(undoPath, corruptPayload);
+
+        var candidate = new NvDrsGameProfileBackup(
+            "Counter-Strike 2",
+            "cs2.exe",
+            new NvDrsSettingBackup(Existed: false, Value: 0u)
+        );
+        NvidiaUndoStore.PersistGameBaseline(undoPath, "CounterStrike2", candidate);
+
+        var backups = Directory.GetFiles(_tempRoot, "sud-nvidia-undo.json.corrupt-*.bak");
+        var backupFile = Assert.Single(backups);
+        Assert.Equal(corruptPayload, File.ReadAllText(backupFile));
+
+        var loaded = NvidiaUndoStore.Load(undoPath);
+        Assert.True(loaded.GameProfiles.ContainsKey("CounterStrike2"));
+    }
+
+    [Fact]
+    public void NvidiaUndoStore_LockedStoreOnMutation_ThrowsAndDoesNotClobberExistingFile()
+    {
+        var undoPath = Path.Combine(_tempRoot, "locked-undo.json");
+        var original = new NvDrsGameProfileBackup(
+            "League of Legends",
+            @"Game\League of Legends.exe",
+            new NvDrsSettingBackup(Existed: true, Value: NvApiDrsConstants.PreferredPstateAdaptive)
+        );
+        NvidiaUndoStore.PersistGameBaseline(undoPath, "LeagueOfLegends", original);
+
+        using (
+            var exclusiveLock = new FileStream(
+                undoPath,
+                FileMode.Open,
+                FileAccess.ReadWrite,
+                FileShare.None
+            )
+        )
+        {
+            Assert.Throws<IOException>(() =>
+                NvidiaUndoStore.PersistGameBaseline(
+                    undoPath,
+                    "CounterStrike2",
+                    new NvDrsGameProfileBackup(
+                        "Counter-Strike 2",
+                        "cs2.exe",
+                        new NvDrsSettingBackup(Existed: false, Value: 0u)
+                    )
+                )
+            );
+        }
+
+        var loaded = NvidiaUndoStore.Load(undoPath);
+        Assert.Single(loaded.GameProfiles);
+        Assert.Equal(original, loaded.GameProfiles["LeagueOfLegends"]);
+    }
+
+    [Fact]
+    public void CreateCustomGameProfile_KnownExecutableCs2_ReusesKnownGameIdAndPreservesFirstWriteWins()
+    {
+        var cs2Path = CreateDummyExe(
+            Path.Combine(
+                _tempRoot,
+                "steamapps",
+                "common",
+                "Counter-Strike Global Offensive",
+                "game",
+                "bin",
+                "win64",
+                "cs2.exe"
+            )
+        );
+        var undoPath = Path.Combine(_tempRoot, "undo.json");
+
+        var fakeClient = new FakeNvApiDrsClient
+        {
+            GlobalPreferredPstate = new NvDrsDwordReadResult(
+                Found: true,
+                IsPredefined: false,
+                Value: NvApiDrsConstants.PreferredPstateOptimalPower
+            ),
+        };
+        fakeClient.SetAppSetting(
+            "Counter-Strike 2",
+            "cs2.exe",
+            new NvDrsDwordReadResult(
+                Found: true,
+                IsPredefined: false,
+                Value: NvApiDrsConstants.PreferredPstateAdaptive
+            )
+        );
+
+        var service = new NvidiaProfileService(fakeClient);
+        var discovered = Assert.Single(service.DiscoverInstalledGames([_tempRoot], undoPath));
+        Assert.True(service.ApplyGameMaxPerformance(discovered, out var apply1Error, undoPath), apply1Error);
+
+        var customProfile = service.CreateCustomGameProfile(cs2Path, undoPath);
+        Assert.Equal("CounterStrike2", customProfile.GameId);
+        Assert.Equal("Counter-Strike 2", customProfile.DisplayName);
+        Assert.Equal("Counter-Strike 2", customProfile.ProfileName);
+        Assert.Equal("cs2.exe", customProfile.ExecutableName);
+        Assert.True(customProfile.HasUndoBaseline);
+
+        Assert.True(
+            service.ApplyGameMaxPerformance(customProfile, out var apply2Error, undoPath),
+            apply2Error
+        );
+
+        var undoState = NvidiaUndoStore.Load(undoPath);
+        var entry = Assert.Single(undoState.GameProfiles);
+        Assert.Equal("CounterStrike2", entry.Key);
+        Assert.Equal(
+            new NvDrsSettingBackup(Existed: true, Value: NvApiDrsConstants.PreferredPstateAdaptive),
+            entry.Value.PreviousPowerSetting
+        );
+    }
+
+    [Fact]
+    public void DiscoverInstalledGames_CustomEpicRocketLeagueRoot_FindsBinariesWin64RocketLeagueExe()
+    {
+        var epicRlRoot = Path.Combine(_tempRoot, "Games", "RL");
+        var rlExe = CreateDummyExe(Path.Combine(epicRlRoot, "Binaries", "Win64", "RocketLeague.exe"));
+        var undoPath = Path.Combine(_tempRoot, "undo.json");
+
+        var service = new NvidiaProfileService(new FakeNvApiDrsClient());
+        var detected = service.DiscoverInstalledGames([epicRlRoot], undoPath);
+
+        var rl = Assert.Single(detected, g => g.GameId == "RocketLeague");
+        Assert.Equal("RocketLeague.exe", rl.ExecutableName);
+        Assert.Equal(rlExe, rl.ExecutablePath);
+    }
+
     private static string CreateDummyExe(string fullPath)
     {
         Directory.CreateDirectory(Path.GetDirectoryName(fullPath)!);
