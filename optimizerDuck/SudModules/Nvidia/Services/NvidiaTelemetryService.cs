@@ -491,16 +491,19 @@ public sealed class NvidiaTelemetryService
             if (!process.Start())
                 return null;
 
-            using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(
-                cancellationToken
-            );
-            timeoutCts.CancelAfter(SmiTimeout);
-
-            var stdoutTask = process.StandardOutput.ReadToEndAsync(timeoutCts.Token);
-            var stderrTask = process.StandardError.ReadToEndAsync(timeoutCts.Token);
+            Task<string>? stdoutTask = null;
+            Task<string>? stderrTask = null;
 
             try
             {
+                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(
+                    cancellationToken
+                );
+                timeoutCts.CancelAfter(SmiTimeout);
+
+                stdoutTask = process.StandardOutput.ReadToEndAsync(timeoutCts.Token);
+                stderrTask = process.StandardError.ReadToEndAsync(timeoutCts.Token);
+
                 await process.WaitForExitAsync(timeoutCts.Token).ConfigureAwait(false);
                 var stdout = await stdoutTask.ConfigureAwait(false);
                 _ = await stderrTask.ConfigureAwait(false);
@@ -509,18 +512,36 @@ public sealed class NvidiaTelemetryService
             catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
             {
                 TryKillProcess(process);
+                await ObserveStreamReadsAsync(stdoutTask, stderrTask).ConfigureAwait(false);
                 return null;
             }
             catch (OperationCanceledException)
             {
                 TryKillProcess(process);
+                await ObserveStreamReadsAsync(stdoutTask, stderrTask).ConfigureAwait(false);
                 throw;
+            }
+            catch (Exception ex)
+                when (ex is Win32Exception or InvalidOperationException or IOException)
+            {
+                TryKillProcess(process);
+                await ObserveStreamReadsAsync(stdoutTask, stderrTask).ConfigureAwait(false);
+                return null;
             }
         }
         catch (Exception ex) when (ex is Win32Exception or InvalidOperationException or IOException)
         {
             return null;
         }
+    }
+
+    private static async Task ObserveStreamReadsAsync(Task? stdoutTask, Task? stderrTask)
+    {
+        if (stdoutTask is not null)
+            await stdoutTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+
+        if (stderrTask is not null)
+            await stderrTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
     }
 
     private static string? FindNvidiaSmiPath()
