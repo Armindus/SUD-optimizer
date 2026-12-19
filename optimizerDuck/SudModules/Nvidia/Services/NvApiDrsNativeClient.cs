@@ -69,7 +69,14 @@ public sealed unsafe class NvApiDrsNativeClient : INvApiDrsClient, IDisposable
 
         try
         {
-            if (!NativeLibrary.TryLoad(libraryName, out _libraryHandle))
+            if (
+                !NativeLibrary.TryLoad(
+                    libraryName,
+                    typeof(NvApiDrsNativeClient).Assembly,
+                    DllImportSearchPath.System32,
+                    out _libraryHandle
+                )
+            )
             {
                 return;
             }
@@ -796,6 +803,16 @@ public sealed unsafe class NvApiDrsNativeClient : INvApiDrsClient, IDisposable
             {
                 return true;
             }
+
+            if (
+                status
+                is not NvApiDrsConstants.NvApiExecutableNotFound
+                    and not NvApiDrsConstants.NvApiProfileNotFound
+            )
+            {
+                profile = 0;
+                return false;
+            }
         }
 
         if (!string.IsNullOrWhiteSpace(profileName))
@@ -815,10 +832,12 @@ public sealed unsafe class NvApiDrsNativeClient : INvApiDrsClient, IDisposable
     {
         profile = 0;
         // Allocate large NVDRS buffers on the unmanaged heap to avoid stack pressure.
-        var appNameBuffer = AllocZeroedUnicodeBuffer();
-        var application = AllocZeroed<NvDrsApplicationV1>();
+        ushort* appNameBuffer = null;
+        NvDrsApplicationV1* application = null;
         try
         {
+            appNameBuffer = AllocZeroedUnicodeBuffer();
+            application = AllocZeroed<NvDrsApplicationV1>();
             CopyUtf16String(appNameBuffer, executableName);
             application->Version = ApplicationStructVersion;
 
