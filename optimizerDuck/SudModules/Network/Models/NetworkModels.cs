@@ -81,3 +81,41 @@ public sealed record RouterFingerprint(
     string? ModelHint,
     bool HttpReachable
 );
+
+public enum BufferbloatGrade
+{
+    Unknown,
+    APlus,
+    A,
+    B,
+    C,
+    D,
+    F,
+}
+
+public sealed record SpeedBufferbloatResult(
+    bool Succeeded,
+    double? IdleLatencyMs,
+    double? IdleJitterMs,
+    double? DownloadMbps,
+    double? DownloadLoadedLatencyMs,
+    double? UploadMbps,
+    double? UploadLoadedLatencyMs,
+    BufferbloatGrade Grade,
+    bool UploadSaturationWarning,
+    string SummaryNote,
+    string? ErrorMessage
+)
+{
+    public string GradeDisplay =>
+        Grade switch
+        {
+            BufferbloatGrade.APlus => "A+",
+            BufferbloatGrade.A => "A",
+            BufferbloatGrade.B => "B",
+            BufferbloatGrade.C => "C",
+            BufferbloatGrade.D => "D",
+            BufferbloatGrade.F => "F",
+            _ => "—",
+        };
+}
