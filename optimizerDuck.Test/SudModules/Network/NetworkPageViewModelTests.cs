@@ -39,8 +39,8 @@ public sealed class NetworkPageViewModelTests
         using var speedService = new SpeedBufferbloatService(
             httpClient,
             _ => Task.FromResult<double?>(Volatile.Read(ref phase) == 0 ? 12.0 : 22.0),
-            downloadBytes: 256 * 1024,
-            uploadBytes: 128 * 1024,
+            downloadBytes: 1024 * 1024,
+            uploadBytes: 1024 * 1024,
             idleSampleCount: 3,
             loadedProbeIntervalMs: 60
         );

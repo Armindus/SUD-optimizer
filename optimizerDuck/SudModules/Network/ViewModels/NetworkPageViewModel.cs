@@ -605,18 +605,12 @@ public sealed partial class NetworkPageViewModel(
     public void Dispose()
     {
         _disposed = true;
-        var scanCts = Interlocked.Exchange(ref _scanCts, null);
-        if (scanCts is not null)
-        {
-            scanCts.Cancel();
-            scanCts.Dispose();
-        }
+        _scanCts?.Cancel();
+        _scanCts?.Dispose();
+        _scanCts = null;
 
-        var speedCts = Interlocked.Exchange(ref _speedTestCts, null);
-        if (speedCts is not null)
-        {
-            speedCts.Cancel();
-            speedCts.Dispose();
-        }
+        _speedTestCts?.Cancel();
+        _speedTestCts?.Dispose();
+        _speedTestCts = null;
     }
 }
