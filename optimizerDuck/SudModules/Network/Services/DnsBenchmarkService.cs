@@ -185,17 +185,14 @@ public sealed class DnsBenchmarkService
     {
         ArgumentNullException.ThrowIfNull(targets);
 
-        var results = new List<DnsBenchmarkResult>(targets.Count);
-        foreach (var (label, serverIp) in targets)
-        {
-            cancellationToken.ThrowIfCancellationRequested();
-            results.Add(
-                await BenchmarkSingleServerAsync(label, serverIp, cancellationToken)
-                    .ConfigureAwait(false)
-            );
-        }
+        if (targets.Count == 0)
+            return [];
 
-        return results;
+        var tasks = targets
+            .Select(t => BenchmarkSingleServerAsync(t.Label, t.ServerIp, cancellationToken))
+            .ToArray();
+
+        return await Task.WhenAll(tasks).ConfigureAwait(false);
     }
 
     public async Task<DnsUndoPlan> ApplyDnsAsync(
@@ -329,7 +326,7 @@ public sealed class DnsBenchmarkService
     {
         try
         {
-            using var udp = new UdpClient();
+            using var udp = new UdpClient(server.AddressFamily);
             var endpoint = new IPEndPoint(server, 53);
             var query = BuildDnsQueryPacket(domain, txId);
 

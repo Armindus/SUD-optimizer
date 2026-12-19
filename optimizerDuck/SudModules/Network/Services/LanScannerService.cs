@@ -1,10 +1,12 @@
 using System.Buffers.Binary;
 using System.Collections.Concurrent;
 using System.Diagnostics;
+using System.IO;
 using System.Net;
 using System.Net.Http;
 using System.Net.NetworkInformation;
 using System.Net.Sockets;
+using System.Text;
 using System.Text.RegularExpressions;
 using optimizerDuck.SudModules.Network.Models;
 
@@ -237,6 +239,32 @@ public sealed partial class LanScannerService : IDisposable
         return hosts;
     }
 
+    public static int CompareIpv4Numeric(string? a, string? b)
+    {
+        if (string.Equals(a, b, StringComparison.Ordinal))
+            return 0;
+
+        IPAddress? ipA = null;
+        IPAddress? ipB = null;
+        var aOk =
+            !string.IsNullOrWhiteSpace(a)
+            && IPAddress.TryParse(a, out ipA)
+            && ipA.AddressFamily == AddressFamily.InterNetwork;
+        var bOk =
+            !string.IsNullOrWhiteSpace(b)
+            && IPAddress.TryParse(b, out ipB)
+            && ipB.AddressFamily == AddressFamily.InterNetwork;
+
+        if (aOk && bOk && ipA is not null && ipB is not null)
+        {
+            var valA = BinaryPrimitives.ReadUInt32BigEndian(ipA.GetAddressBytes());
+            var valB = BinaryPrimitives.ReadUInt32BigEndian(ipB.GetAddressBytes());
+            return valA.CompareTo(valB);
+        }
+
+        return StringComparer.Ordinal.Compare(a, b);
+    }
+
     public static string LookupVendor(string? macAddress)
     {
         if (string.IsNullOrWhiteSpace(macAddress))
@@ -375,7 +403,7 @@ public sealed partial class LanScannerService : IDisposable
         return devices
             .OrderByDescending(d => d.IsGateway)
             .ThenByDescending(d => d.IsLocalMachine)
-            .ThenBy(d => d.IpAddress, StringComparer.Ordinal)
+            .ThenBy(d => d.IpAddress, Comparer<string>.Create(CompareIpv4Numeric))
             .ToList();
     }
 
@@ -399,9 +427,8 @@ public sealed partial class LanScannerService : IDisposable
                 .ConfigureAwait(false);
 
             var serverHeader = response.Headers.Server.ToString();
-            var html = await response.Content.ReadAsStringAsync(timeoutCts.Token).ConfigureAwait(false);
-            if (html.Length > 4096)
-                html = html[..4096];
+            var html = await ReadCappedStringAsync(response.Content, maxBytes: 4096, timeoutCts.Token)
+                .ConfigureAwait(false);
 
             var (vendor, modelHint) = DetectRouterFromHtml(serverHeader, html);
             return new RouterFingerprint(trimmedGateway, vendor, modelHint, HttpReachable: true);
@@ -414,6 +441,32 @@ public sealed partial class LanScannerService : IDisposable
         {
             return new RouterFingerprint(trimmedGateway, null, null, HttpReachable: false);
         }
+    }
+
+    private static async Task<string> ReadCappedStringAsync(
+        HttpContent content,
+        int maxBytes,
+        CancellationToken cancellationToken
+    )
+    {
+        await using var stream = await content
+            .ReadAsStreamAsync(cancellationToken)
+            .ConfigureAwait(false);
+        var buffer = new byte[maxBytes];
+        var totalRead = 0;
+
+        while (totalRead < maxBytes)
+        {
+            var read = await stream
+                .ReadAsync(buffer.AsMemory(totalRead, maxBytes - totalRead), cancellationToken)
+                .ConfigureAwait(false);
+            if (read == 0)
+                break;
+
+            totalRead += read;
+        }
+
+        return Encoding.UTF8.GetString(buffer, 0, totalRead);
     }
 
     private static bool TryGetPrefixLength(uint mask, out int prefixLength)

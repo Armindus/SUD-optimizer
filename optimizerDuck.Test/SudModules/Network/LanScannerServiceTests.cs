@@ -154,6 +154,100 @@ public class LanScannerServiceTests
         Assert.Equal("Ethernet", picked.Name);
     }
 
+    [Fact]
+    public void CompareIpv4Numeric_OrdersDot2BeforeDot10AndDot100()
+    {
+        var ips = new[] { "192.168.0.100", "192.168.0.10", "192.168.0.2", "192.168.0.1" };
+        Array.Sort(ips, LanScannerService.CompareIpv4Numeric);
+
+        Assert.Equal(["192.168.0.1", "192.168.0.2", "192.168.0.10", "192.168.0.100"], ips);
+    }
+
+    [Fact]
+    public async Task FingerprintRouterAsync_OversizedResponseBody_CapsReadAt4KbAndStillDetectsVendor()
+    {
+        var prefix =
+            """<html><head><title>Archer C6</title><script src="tpEncrypt.js"></script></head><body>""";
+        using var countingStream = new CountingLargeStream(prefix, totalLength: 1_000_000);
+        using var handler = new StreamHttpHandler(countingStream);
+        using var httpClient = new HttpClient(handler);
+        var service = new LanScannerService(httpClient);
+
+        var fp = await service.FingerprintRouterAsync(
+            "192.168.0.1",
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.True(fp.HttpReachable);
+        Assert.Equal("TP-Link", fp.DetectedVendor);
+        Assert.True(countingStream.BytesRead <= 8192);
+    }
+
+    [Fact]
+    public void LanDevice_RoleBadge_ReturnsRouterOrLocalMachine()
+    {
+        var router = new LanDevice("192.168.0.1", "AA-BB-CC-DD-EE-FF", "TP-Link", 2, true, false);
+        var local = new LanDevice("192.168.0.13", "Este PC", "PC", 0, false, true);
+        var other = new LanDevice("192.168.0.50", "11-22-33-44-55-66", "Xiaomi", 5, false, false);
+
+        Assert.Equal("Router", router.RoleBadge);
+        Assert.Equal("Este PC", local.RoleBadge);
+        Assert.Equal(string.Empty, other.RoleBadge);
+    }
+
+    private sealed class StreamHttpHandler(Stream stream) : HttpMessageHandler
+    {
+        protected override Task<HttpResponseMessage> SendAsync(
+            HttpRequestMessage request,
+            CancellationToken cancellationToken
+        ) =>
+            Task.FromResult(
+                new HttpResponseMessage(HttpStatusCode.OK) { Content = new StreamContent(stream) }
+            );
+    }
+
+    private sealed class CountingLargeStream(string prefix, int totalLength) : Stream
+    {
+        private readonly byte[] _prefixBytes = System.Text.Encoding.UTF8.GetBytes(prefix);
+        private int _position;
+
+        public int BytesRead { get; private set; }
+
+        public override bool CanRead => true;
+        public override bool CanSeek => false;
+        public override bool CanWrite => false;
+        public override long Length => totalLength;
+        public override long Position
+        {
+            get => _position;
+            set => throw new NotSupportedException();
+        }
+
+        public override void Flush() { }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (_position >= totalLength)
+                return 0;
+
+            var toCopy = Math.Min(count, totalLength - _position);
+            for (var i = 0; i < toCopy; i++)
+            {
+                var idx = _position + i;
+                buffer[offset + i] = idx < _prefixBytes.Length ? _prefixBytes[idx] : (byte)'A';
+            }
+
+            _position += toCopy;
+            BytesRead += toCopy;
+            return toCopy;
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+        public override void SetLength(long value) => throw new NotSupportedException();
+        public override void Write(byte[] buffer, int offset, int count) =>
+            throw new NotSupportedException();
+    }
+
     private sealed class ThrowingHttpHandler : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(

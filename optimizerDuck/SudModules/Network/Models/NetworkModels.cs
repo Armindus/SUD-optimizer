@@ -9,7 +9,13 @@ public enum NatTopology
     Disconnected,
 }
 
-public sealed record RouteHop(int HopNumber, string? IpAddress, int? LatencyMs);
+public sealed record RouteHop(int HopNumber, string? IpAddress, int? LatencyMs)
+{
+    public string DisplayLine =>
+        IpAddress is not null
+            ? $"Salto {HopNumber}: {IpAddress}{(LatencyMs.HasValue ? $" ({LatencyMs.Value} ms)" : string.Empty)}"
+            : $"Salto {HopNumber}: * (sem resposta)";
+}
 
 public sealed record DoubleNatReport(
     NatTopology Topology,
@@ -82,7 +88,13 @@ public sealed record LanDevice(
     int? RttMs,
     bool IsGateway,
     bool IsLocalMachine
-);
+)
+{
+    public string RoleBadge =>
+        IsGateway ? "Router" : IsLocalMachine ? "Este PC" : string.Empty;
+
+    public bool HasRoleBadge => !string.IsNullOrEmpty(RoleBadge);
+}
 
 public sealed record RouterFingerprint(
     string GatewayIp,

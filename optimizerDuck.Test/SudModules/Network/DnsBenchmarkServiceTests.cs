@@ -118,4 +118,25 @@ public class DnsBenchmarkServiceTests
         Assert.Contains("24", ok.AverageDisplay, StringComparison.Ordinal);
         Assert.Contains("31", ok.MaxDisplay, StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task RunBenchmarkAsync_InvalidAndIpv6Targets_PreservesOrderWithoutThrowing()
+    {
+        var service = new DnsBenchmarkService();
+        var targets = new (string Label, string ServerIp)[]
+        {
+            ("Invalid", "not-an-ip"),
+            ("UnreachableV6", "::1"),
+        };
+
+        var results = await service.RunBenchmarkAsync(
+            targets,
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal(2, results.Count);
+        Assert.Equal("Invalid", results[0].Label);
+        Assert.False(results[0].Succeeded);
+        Assert.Equal("UnreachableV6", results[1].Label);
+    }
 }
