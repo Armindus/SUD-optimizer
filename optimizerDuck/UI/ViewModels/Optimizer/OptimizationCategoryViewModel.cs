@@ -18,6 +18,7 @@ using optimizerDuck.Services.History;
 using optimizerDuck.Services.Optimization;
 using optimizerDuck.Services.Revert;
 using optimizerDuck.Services.System;
+using optimizerDuck.SudModules.Diagnostics.Services;
 using optimizerDuck.UI.Dialogs;
 using optimizerDuck.UI.ViewModels.Dialogs;
 using Wpf.Ui;
@@ -46,6 +47,7 @@ public partial class OptimizationCategoryViewModel : ViewModel
     private readonly OptimizationService _optimizationService;
     private readonly RevertManager _revertManager;
     private readonly ISnackbarService _snackbarService;
+    private readonly VisualAppShieldService? _visualAppShield;
 
     public OptimizationCategoryViewModel(
         IOptimizationCategory category,
@@ -55,7 +57,8 @@ public partial class OptimizationCategoryViewModel : ViewModel
         IContentDialogService contentDialogService,
         SystemInfoService systemInfoService,
         ILogger<OptimizationCategoryViewModel> logger,
-        IOptionsMonitor<AppSettings> appOptionsMonitor
+        IOptionsMonitor<AppSettings> appOptionsMonitor,
+        VisualAppShieldService? visualAppShield = null
     )
     {
         _category = category;
@@ -66,6 +69,7 @@ public partial class OptimizationCategoryViewModel : ViewModel
         _contentDialogService = contentDialogService;
         _systemInfoService = systemInfoService;
         _appOptionsMonitor = appOptionsMonitor;
+        _visualAppShield = visualAppShield;
     }
 
     #endregion
@@ -164,6 +168,19 @@ public partial class OptimizationCategoryViewModel : ViewModel
 
             if (!isReverting)
             {
+                var visualAlert = _visualAppShield?.EvaluateProtection(
+                    optimization.Id.ToString()
+                );
+                if (visualAlert is not null)
+                {
+                    var confirmedVisual = await ShowVisualShieldConfirmationAsync(visualAlert);
+                    if (!confirmedVisual)
+                    {
+                        optimization.State.NotifyToggleVisualReset();
+                        return;
+                    }
+                }
+
                 if (optimization is IConfigurableOptimization configurable)
                 {
                     var previousSelections = optimization.State.HasRevertData

@@ -12,6 +12,7 @@ using optimizerDuck.Resources.Languages;
 using optimizerDuck.Services.Configuration;
 using optimizerDuck.Services.Optimization;
 using optimizerDuck.Services.Revert;
+using optimizerDuck.SudModules.Diagnostics.Models;
 using optimizerDuck.UI.Dialogs;
 using optimizerDuck.UI.ViewModels.Dialogs;
 using Wpf.Ui;
@@ -136,6 +137,55 @@ public partial class OptimizationCategoryViewModel
         };
         BindLocalized(dialog, ContentDialog.PrimaryButtonTextProperty, "Optimizer.Confirm.Apply");
         BindLocalized(dialog, ContentDialog.CloseButtonTextProperty, "Button.Cancel");
+
+        var result = await _contentDialogService.ShowAsync(dialog, CancellationToken.None);
+        return result == ContentDialogResult.Primary;
+    }
+
+    private async Task<bool> ShowVisualShieldConfirmationAsync(VisualShieldAlert alert)
+    {
+        var affectedList = string.Join(
+            Environment.NewLine,
+            alert.AffectedApps.Select(app =>
+                $"• {app.AppName} ({(app.IsRunning ? "em execução" : "instalado")}): {app.ImpactSummary}"
+            )
+        );
+
+        var stack = new StackPanel { MinWidth = 420, MaxWidth = 540 };
+        stack.Children.Add(
+            new TextBlock
+            {
+                FontTypography = FontTypography.Body,
+                Text = alert.WarningMessage,
+                TextWrapping = TextWrapping.Wrap,
+            }
+        );
+        stack.Children.Add(
+            new InfoBar
+            {
+                Margin = new Thickness(0, 12, 0, 0),
+                Severity = InfoBarSeverity.Warning,
+                IsOpen = true,
+                IsClosable = false,
+                Title = "Aplicativos visuais detectados",
+                Message = affectedList,
+            }
+        );
+
+        var dialog = new ContentDialog
+        {
+            Title = new TextBlock
+            {
+                FontTypography = FontTypography.Subtitle,
+                Text = alert.WarningTitle,
+                TextWrapping = TextWrapping.Wrap,
+            },
+            Content = stack,
+            PrimaryButtonText = "Aplicar Mesmo Assim",
+            CloseButtonText = "Cancelar (Recomendado)",
+            PrimaryButtonAppearance = ControlAppearance.Caution,
+            DefaultButton = ContentDialogButton.Close,
+        };
 
         var result = await _contentDialogService.ShowAsync(dialog, CancellationToken.None);
         return result == ContentDialogResult.Primary;
