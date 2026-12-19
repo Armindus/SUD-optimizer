@@ -1,4 +1,5 @@
 using System.IO;
+using System.Security;
 using optimizerDuck.Services.UI;
 
 namespace optimizerDuck.SudModules.Nvidia.Services;
@@ -129,42 +130,8 @@ public sealed class NvidiaShaderCacheService
                     if (target is null)
                         continue;
 
-                    var exists = IsSafeTargetPath(target.Path) && Directory.Exists(target.Path);
-                    if (!exists)
-                    {
-                        results.Add(
-                            new ShaderCacheTargetInfo(
-                                target.Id,
-                                target.DisplayName,
-                                target.Description,
-                                target.Path,
-                                0,
-                                0,
-                                false
-                            )
-                        );
-                        continue;
-                    }
-
-                    var metrics = DiskCleanupTree.Process(
-                        target.Path,
-                        target.Id,
-                        _tempDirectory,
-                        delete: false,
-                        cancellationToken
-                    );
-
-                    results.Add(
-                        new ShaderCacheTargetInfo(
-                            target.Id,
-                            target.DisplayName,
-                            target.Description,
-                            target.Path,
-                            metrics.Size,
-                            metrics.Count,
-                            true
-                        )
-                    );
+                    results.Add(ScanSingleTarget(target, cancellationToken));
+                    cancellationToken.ThrowIfCancellationRequested();
                 }
 
                 return results;
@@ -187,20 +154,24 @@ public sealed class NvidiaShaderCacheService
     {
         ArgumentNullException.ThrowIfNull(targets);
 
-        return Task.Run(
-            () =>
+        // Do not pass cancellationToken to Task.Run so pre-canceled or mid-loop cancellation
+        // consistently returns accumulated FreedBytes/DeletedFiles with Succeeded == false.
+        return Task.Run(() =>
+        {
+            long freedBytes = 0;
+            long deletedFiles = 0;
+            var lockedOrSkippedFiles = 0;
+            var allFailuresWereSharingOrAccess = true;
+
+            foreach (var target in targets)
             {
-                long freedBytes = 0;
-                long deletedFiles = 0;
-                var lockedOrSkippedFiles = 0;
-                var allFailuresWereSharingOrAccess = true;
+                if (cancellationToken.IsCancellationRequested)
+                    break;
+                if (target is null)
+                    continue;
 
-                foreach (var target in targets)
+                try
                 {
-                    cancellationToken.ThrowIfCancellationRequested();
-                    if (target is null)
-                        continue;
-
                     var metrics = DiskCleanupTree.Process(
                         target.Path,
                         target.Id,
@@ -225,30 +196,104 @@ public sealed class NvidiaShaderCacheService
                         allFailuresWereSharingOrAccess = false;
                     }
                 }
+                catch (Exception ex)
+                    when (ex
+                            is IOException
+                                or ArgumentException
+                                or UnauthorizedAccessException
+                                or NotSupportedException
+                                or SecurityException
+                    )
+                {
+                    lockedOrSkippedFiles++;
+                    allFailuresWereSharingOrAccess = false;
+                }
+            }
 
-                var succeeded =
-                    !cancellationToken.IsCancellationRequested
-                    && (
-                        deletedFiles > 0
-                        || lockedOrSkippedFiles == 0
-                        || allFailuresWereSharingOrAccess
-                    );
+            var succeeded =
+                !cancellationToken.IsCancellationRequested && allFailuresWereSharingOrAccess;
 
-                return new ShaderCacheCleanResult(
-                    freedBytes,
-                    deletedFiles,
-                    lockedOrSkippedFiles,
-                    succeeded
-                );
-            },
-            cancellationToken
-        );
+            return new ShaderCacheCleanResult(
+                freedBytes,
+                deletedFiles,
+                lockedOrSkippedFiles,
+                succeeded
+            );
+        });
     }
 
-    private static bool IsSafeTargetPath(string path) =>
-        !string.IsNullOrWhiteSpace(path)
-        && Path.IsPathFullyQualified(path)
-        && !path.StartsWith(@"\\.\", StringComparison.Ordinal)
-        && !path.StartsWith(@"\\?\", StringComparison.Ordinal)
-        && !path.Split('\\', '/').Any(part => part is "." or "..");
+    private ShaderCacheTargetInfo ScanSingleTarget(
+        ShaderCacheTargetDescriptor target,
+        CancellationToken cancellationToken
+    )
+    {
+        try
+        {
+            if (!IsSafeTargetDirectory(target.Path))
+                return MissingTarget(target);
+
+            var metrics = DiskCleanupTree.Process(
+                target.Path,
+                target.Id,
+                _tempDirectory,
+                delete: false,
+                cancellationToken
+            );
+
+            if (metrics.Failures > 0 && metrics.Count == 0 && metrics.Size == 0)
+                return MissingTarget(target);
+
+            return new ShaderCacheTargetInfo(
+                target.Id,
+                target.DisplayName,
+                target.Description,
+                target.Path,
+                metrics.Size,
+                metrics.Count,
+                true
+            );
+        }
+        catch (Exception ex)
+            when (ex
+                    is IOException
+                        or ArgumentException
+                        or UnauthorizedAccessException
+                        or NotSupportedException
+                        or SecurityException
+            )
+        {
+            return MissingTarget(target);
+        }
+    }
+
+    private static ShaderCacheTargetInfo MissingTarget(ShaderCacheTargetDescriptor target) =>
+        new(target.Id, target.DisplayName, target.Description, target.Path, 0, 0, false);
+
+    private static bool IsSafeTargetDirectory(string path)
+    {
+        if (
+            string.IsNullOrWhiteSpace(path)
+            || !Path.IsPathFullyQualified(path)
+            || path.StartsWith(@"\\.\", StringComparison.Ordinal)
+            || path.StartsWith(@"\\?\", StringComparison.Ordinal)
+            || path.Split('\\', '/').Any(part => part is "." or "..")
+        )
+            return false;
+
+        var current = new DirectoryInfo(path);
+        if (current.Parent is null || !current.Exists)
+            return false;
+
+        for (; current is not null; current = current.Parent)
+        {
+            var attributes = File.GetAttributes(current.FullName);
+            if (
+                (attributes & (FileAttributes.Directory | FileAttributes.ReparsePoint))
+                != FileAttributes.Directory
+            )
+                return false;
+        }
+
+        return true;
+    }
 }

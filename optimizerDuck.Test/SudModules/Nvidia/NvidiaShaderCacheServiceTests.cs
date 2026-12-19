@@ -250,6 +250,113 @@ public sealed class NvidiaShaderCacheServiceTests : IDisposable
         Assert.NotEqual("Fallback Desc Should Not Be Used", localizedItem.Description);
     }
 
+    [Fact]
+    public async Task ScanTargetsAsync_RejectsDriveRootInvalidPathAndUnreadableTempDirectory()
+    {
+        Directory.CreateDirectory(Scope);
+        var dxDir = Path.Combine(Scope, "NVIDIA", "DXCache");
+        WriteFile(dxDir, "shader.bin", "12345");
+        var driveRoot = Path.GetPathRoot(Scope)!;
+        var invalidPath = Path.Combine(Scope, "bad\0name");
+        var traversalPath = Path.Combine(Scope, "..", "outside");
+
+        var service = new NvidiaShaderCacheService(Scope);
+        IReadOnlyList<ShaderCacheTargetDescriptor> targets =
+        [
+            new("DriveRoot", "Drive Root", "Rejected root", driveRoot),
+            new("InvalidChars", "Invalid Chars", "Rejected chars", invalidPath),
+            new("Traversal", "Traversal", "Rejected traversal", traversalPath),
+        ];
+
+        var results = await service.ScanTargetsAsync(
+            targets,
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.Equal(3, results.Count);
+        Assert.All(
+            results,
+            r =>
+            {
+                Assert.False(r.Exists);
+                Assert.Equal(0, r.SizeBytes);
+                Assert.Equal(0, r.FileCount);
+            }
+        );
+
+        var missingTempDir = Path.Combine(_fixture.FullName, "nonexistent-temp");
+        var brokenTempService = new NvidiaShaderCacheService(missingTempDir);
+        var brokenTempResults = await brokenTempService.ScanTargetsAsync(
+            [new("NvidiaDxCache", "NVIDIA DXCache", "DX shader cache", dxDir)],
+            TestContext.Current.CancellationToken
+        );
+
+        var brokenResult = Assert.Single(brokenTempResults);
+        Assert.False(brokenResult.Exists);
+        Assert.Equal(0, brokenResult.SizeBytes);
+        Assert.Equal(0, brokenResult.FileCount);
+    }
+
+    [Fact]
+    public async Task CleanTargetsAsync_InvalidPathInMultiTargetBatch_PreservesPriorFreedBytesAndMarksFailed()
+    {
+        Directory.CreateDirectory(Scope);
+        var dxDir = Path.Combine(Scope, "NVIDIA", "DXCache");
+        var glDir = Path.Combine(Scope, "NVIDIA", "GLCache");
+        var dxFile = WriteFile(dxDir, "shader1.bin", "0123456789");
+        var glFile = WriteFile(glDir, "shader2.bin", "abcde");
+        var invalidPath = Path.Combine(Scope, "bad\0target");
+
+        var service = new NvidiaShaderCacheService(Scope);
+        IReadOnlyList<ShaderCacheTargetDescriptor> targets =
+        [
+            new("NvidiaDxCache", "NVIDIA DXCache", "DX shader cache", dxDir),
+            new("InvalidPath", "Invalid", "Throws ArgumentException", invalidPath),
+            new("NvidiaGlCache", "NVIDIA GLCache", "GL shader cache", glDir),
+        ];
+
+        var result = await service.CleanTargetsAsync(
+            targets,
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(15, result.FreedBytes);
+        Assert.Equal(2, result.DeletedFiles);
+        Assert.True(result.LockedOrSkippedFiles >= 1);
+        Assert.False(File.Exists(dxFile));
+        Assert.False(File.Exists(glFile));
+    }
+
+    [Fact]
+    public async Task CleanTargetsAsync_PreCanceledToken_ReturnsSucceededFalseWithoutDeleting()
+    {
+        Directory.CreateDirectory(Scope);
+        var dxDir = Path.Combine(Scope, "NVIDIA", "DXCache");
+        var shaderFile = WriteFile(dxDir, "shader.bin", "keep_me");
+
+        var service = new NvidiaShaderCacheService(Scope);
+        IReadOnlyList<ShaderCacheTargetDescriptor> targets =
+        [
+            new("NvidiaDxCache", "NVIDIA DXCache", "DX shader cache", dxDir),
+        ];
+
+        using var cts = new CancellationTokenSource();
+        cts.Cancel();
+
+        var result = await service.CleanTargetsAsync(targets, cts.Token);
+
+        Assert.False(result.Succeeded);
+        Assert.Equal(0, result.FreedBytes);
+        Assert.Equal(0, result.DeletedFiles);
+        Assert.Equal(0, result.LockedOrSkippedFiles);
+        Assert.True(File.Exists(shaderFile));
+
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(
+            () => service.ScanTargetsAsync(targets, cts.Token)
+        );
+    }
+
     private static string WriteFile(string directory, string relativePath, string content)
     {
         var fullPath = Path.Combine(directory, relativePath);
