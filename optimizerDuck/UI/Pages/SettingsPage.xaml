@@ -258,7 +258,7 @@
                         Padding="16,14"
                         IsExpanded="True">
                         <ui:CardExpander.Icon>
-                            <ui:ImageIcon Height="25" Source="pack://application:,,,/optimizerDuck;component/Resources/Images/Duck.png" />
+                            <ui:ImageIcon Height="25" Source="pack://application:,,,/optimizerDuck;component/Assets/Sud/sud-emblem.png" />
                         </ui:CardExpander.Icon>
 
                         <ui:CardExpander.Header>
@@ -267,12 +267,18 @@
                                     <ui:TextBlock
                                         FontTypography="BodyStrong"
                                         Foreground="{DynamicResource TextFillColorPrimaryBrush}"
-                                        Text="optimizerDuck"
+                                        Text="SUD Optimizer"
                                         TextWrapping="Wrap" />
                                     <ui:TextBlock
                                         Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                         Text="{ext:Loc Settings.About.Duck.Description,
                                                        {Binding ViewModel.Version}}"
+                                        TextWrapping="Wrap" />
+                                    <ui:TextBlock
+                                        Margin="0,2,0,0"
+                                        FontTypography="Caption"
+                                        Foreground="{DynamicResource TextFillColorTertiaryBrush}"
+                                        Text="Baseado no projeto open-source optimizerDuck (itsfatduck) — Licença GNU GPL v3.0"
                                         TextWrapping="Wrap" />
                                 </StackPanel>
                             </Grid>

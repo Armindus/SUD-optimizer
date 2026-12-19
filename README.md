@@ -1,5 +1,24 @@
 <div align="center">
 
+<img src="./optimizerDuck/Assets/Sud/sud-emblem.png" alt="SUD Optimizer Emblem" width="110" />
+
+# SUD Optimizer
+
+**SUD Optimizer** é um fork modular open-source de otimização para Windows (desempenho, rede/router, GPU NVIDIA e diagnóstico técnico), construído pela **SUDweb** sobre a base excelente do [`itsfatduck/optimizerDuck`](https://github.com/itsfatduck/optimizerDuck) sob licença **GNU GPL v3.0**.
+
+> [!NOTE]
+> **Créditos e Licença (GNU GPL v3.0):** Este projeto deriva diretamente do [`itsfatduck/optimizerDuck`](https://github.com/itsfatduck/optimizerDuck), mantendo todo o código e as extensões modulares em `optimizerDuck/SudModules/` sob licença [GNU GPL v3.0](./LICENSE).
+
+### Extensões SUD Optimizer (Roadmap Modular)
+- **Fase 1 — Rede & Router:** Detetor de Duplo NAT / CGNAT, benchmark e troca segura de DNS (sem queda de ligação e reversível), raio-X Wi-Fi/USB (Suspensão Seletiva USB) e scan seguro da rede local (LAN).
+- **Fase 2 — NVIDIA & GPU Pro:** Raio-X Resizable BAR (`BAR1`), P-State, HAGS, perfis automáticos por jogo leve DX11 via NVDRS e assistente G-Sync.
+- **Fase 3 — Diagnóstico & Relatório Técnico:** Score 0–100, escudo protetor de apps visuais (`TranslucentTB`, `Rainmeter`, `TrafficMonitor`), radar de processos/serviços e exportação de relatório HTML Antes/Depois.
+
+---
+
+<!-- Upstream optimizerDuck documentation preserved below -->
+<div align="center">
+
 <a href="https://optimizerduck.app/"><img src="./.github/assets/optimizerDuck.png" alt="optimizerDuck Banner" title="optimizerDuck"/></a>
 
 # [optimizerDuck](https://optimizerduck.app/)

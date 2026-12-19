@@ -15,14 +15,14 @@
         <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
         <UseWPF>true</UseWPF>
         <Authors>fatDuck</Authors>
-        <ApplicationIcon>Logo.ico</ApplicationIcon>
-        <Company>fatDuck</Company>
+        <ApplicationIcon>Assets\Sud\sud-icon.ico</ApplicationIcon>
+        <Company>SUDweb</Company>
         <FileVersion>2.30.0</FileVersion>
         <Version>2.30.0</Version>
-        <Product>optimizerDuck</Product>
-        <Copyright>Copyright fatDuck 2026</Copyright>
-        <AssemblyTitle>optimizerDuck</AssemblyTitle>
-        <AssemblyDescription>Free, open-source Windows optimization tool for performance, privacy, and simplicity.</AssemblyDescription>
+        <Product>SUD Optimizer</Product>
+        <Copyright>Copyright SUDweb &amp; fatDuck 2026 (GNU GPL v3.0)</Copyright>
+        <AssemblyTitle>SUD Optimizer</AssemblyTitle>
+        <AssemblyDescription>SUD Optimizer — Modular Windows, Network &amp; GPU optimization suite built on optimizerDuck (GPL v3.0).</AssemblyDescription>
         <NeutralLanguage>en-US</NeutralLanguage>
         <SatelliteResourceLanguages>en-US;de-DE;fr-FR;vi-VN;zh-TW;zh-CN;ru-RU;ko-KR;ja-JP;pl-PL;es-ES;pt-BR;tr-TR;he-IL;ar-SA;it-IT;id-ID;fa-IR;hu-HU;uk-UA</SatelliteResourceLanguages>
         <ApplicationManifest>app.manifest</ApplicationManifest>
@@ -80,6 +80,8 @@
 
     <ItemGroup>
         <Resource Include="Resources\Images\Duck.png" />
+        <Resource Include="Assets\Sud\sud-emblem.png" />
+        <Resource Include="Assets\Sud\sud-icon.ico" />
         <Resource Include="Resources\Images\GitHubLogoBlack.png" />
         <Resource Include="Resources\Images\GitHubLogoWhite.png" />
         <Resource Include="Resources\Images\DiscordLogo.png" />
