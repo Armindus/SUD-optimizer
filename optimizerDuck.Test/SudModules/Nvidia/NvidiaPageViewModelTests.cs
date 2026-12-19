@@ -3,6 +3,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
+using optimizerDuck.Domain.Optimizations.Models.Cleanup;
 using optimizerDuck.Services.System;
 using optimizerDuck.SudModules.Nvidia.Models;
 using optimizerDuck.SudModules.Nvidia.Services;
@@ -156,6 +157,113 @@ public sealed class NvidiaPageViewModelTests : IDisposable
         Assert.False(vm.CanApplyGsyncPreset);
         Assert.False(vm.CanManageGameProfiles);
         Assert.False(vm.CanCleanShaderCache);
+    }
+
+    [Fact]
+    public async Task RefreshCommand_WhenHybridGpuAndDriverToolsUnavailable_ReportsNvidiaGpuName()
+    {
+        var snackbar = new FakeSnackbarService();
+        var hybridSystemInfo = CreateSystemInfo(
+            motherboard: "ASUS ROG STRIX G15",
+            new GpuInfo { Name = "Intel Iris Xe Graphics", Vendor = GpuVendor.Intel },
+            new GpuInfo { Name = "NVIDIA GeForce RTX 4060 Laptop GPU", Vendor = GpuVendor.Nvidia }
+        );
+        var telemetry = new NvidiaTelemetryService(
+            runNvidiaSmiXml: _ => Task.FromResult<string?>(null),
+            readRegistryValue: (_, _) => 2
+        );
+        var fakeDrs = new FakeNvApiDrsClient { IsAvailable = false };
+
+        using var vm = CreateViewModel(
+            telemetry,
+            fakeDrs,
+            snackbar,
+            systemInfo: hybridSystemInfo,
+            shaderTargets: []
+        );
+
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        Assert.False(vm.HasNvidiaGpu);
+        Assert.False(vm.HasNvDrsAccess);
+        Assert.Equal(NvidiaAvailability.DriverToolsUnavailable, vm.Availability);
+        Assert.Contains(
+            "NVIDIA GeForce RTX 4060 Laptop GPU",
+            vm.StatusMessage,
+            StringComparison.Ordinal
+        );
+        Assert.DoesNotContain("Intel Iris Xe Graphics", vm.StatusMessage, StringComparison.Ordinal);
+    }
+
+    [Fact]
+    public async Task RefreshCommand_WhenTelemetryAvailableButNvDrsUnavailable_ShowsTelemetryAndDisablesNvDrsActions()
+    {
+        var snackbar = new FakeSnackbarService();
+        var nvidiaSystemInfo = CreateSystemInfo(
+            motherboard: "MSI MAG B550 TOMAHAWK",
+            new GpuInfo { Name = "NVIDIA GeForce RTX 4060", Vendor = GpuVendor.Nvidia }
+        );
+        var telemetry = new NvidiaTelemetryService(
+            runNvidiaSmiXml: _ => Task.FromResult<string?>(Rtx4060Xml),
+            readRegistryValue: (_, _) => 2
+        );
+        var fakeDrs = new FakeNvApiDrsClient { IsAvailable = false };
+
+        using var vm = CreateViewModel(
+            telemetry,
+            fakeDrs,
+            snackbar,
+            systemInfo: nvidiaSystemInfo,
+            displayRefresh: new DisplayRefreshInfo(@"\\.\DISPLAY1", 144, IsPrimary: true),
+            shaderTargets: []
+        );
+
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        Assert.True(vm.HasNvidiaGpu);
+        Assert.False(vm.HasNvDrsAccess);
+        Assert.Equal(NvidiaAvailability.Available, vm.Availability);
+        Assert.Contains("NVIDIA GeForce RTX 4060", vm.GpuHeaderLine, StringComparison.Ordinal);
+        Assert.Equal(InfoBarSeverity.Warning, vm.StatusSeverity);
+        Assert.Contains("nvapi64.dll", vm.StatusMessage, StringComparison.OrdinalIgnoreCase);
+        Assert.False(vm.CanApplyGsyncPreset);
+        Assert.False(vm.CanRevertGsyncPreset);
+        Assert.False(vm.CanManageGameProfiles);
+        Assert.Empty(vm.GameProfiles);
+    }
+
+    [Fact]
+    public async Task RefreshCommand_WhenCanceledDuringGameDiscovery_DoesNotLeaveTornTelemetryState()
+    {
+        var snackbar = new FakeSnackbarService();
+        var nvidiaSystemInfo = CreateSystemInfo(
+            motherboard: "MSI MAG B550 TOMAHAWK",
+            new GpuInfo { Name = "NVIDIA GeForce RTX 4060", Vendor = GpuVendor.Nvidia }
+        );
+        var telemetry = new NvidiaTelemetryService(
+            runNvidiaSmiXml: _ => Task.FromResult<string?>(Rtx4060Xml),
+            readRegistryValue: (_, _) => 2
+        );
+        var fakeDrs = new FakeNvApiDrsClient();
+
+        using var vm = CreateViewModel(
+            telemetry,
+            fakeDrs,
+            snackbar,
+            systemInfo: nvidiaSystemInfo,
+            displayRefresh: new DisplayRefreshInfo(@"\\.\DISPLAY1", 144, IsPrimary: true),
+            getGameSearchRoots: () => throw new OperationCanceledException(),
+            shaderTargets: []
+        );
+
+        await vm.RefreshCommand.ExecuteAsync(null);
+
+        Assert.False(vm.HasNvidiaGpu);
+        Assert.False(vm.HasNvDrsAccess);
+        Assert.False(vm.CanApplyGsyncPreset);
+        Assert.False(vm.CanManageGameProfiles);
+        Assert.Equal(0, vm.RecommendedMaxFps);
+        Assert.Contains("cancelado", vm.StatusMessage, StringComparison.OrdinalIgnoreCase);
     }
 
     [Fact]
@@ -384,7 +492,11 @@ public sealed class NvidiaPageViewModelTests : IDisposable
             await vm.RefreshCommand.ExecuteAsync(null);
 
             Assert.True(vm.CanCleanShaderCache);
-            Assert.Contains("3.0 KB", vm.TotalShaderCacheDisplay, StringComparison.OrdinalIgnoreCase);
+            Assert.Contains(
+                CleanupItem.FormatBytes(3072),
+                vm.TotalShaderCacheDisplay,
+                StringComparison.OrdinalIgnoreCase
+            );
 
             await vm.CleanShaderCacheCommand.ExecuteAsync(null);
 
@@ -396,7 +508,7 @@ public sealed class NvidiaPageViewModelTests : IDisposable
         });
 
     [Fact]
-    public void AddServiceGraph_ResolvesNvidiaPageAndViewModel()
+    public void AddServiceGraph_RegistersNvidiaPageAndResolvesViewModelAndServices()
     {
         var configuration = new ConfigurationBuilder().Build();
         var services = new ServiceCollection();
@@ -436,6 +548,7 @@ public sealed class NvidiaPageViewModelTests : IDisposable
         SystemInfo? systemInfo = null,
         DisplayRefreshInfo? displayRefresh = null,
         IReadOnlyList<string>? gameSearchRoots = null,
+        Func<IReadOnlyList<string>>? getGameSearchRoots = null,
         Func<string?>? browseForExecutable = null,
         string? undoStorePath = null,
         IReadOnlyList<ShaderCacheTargetDescriptor>? shaderTargets = null
@@ -451,10 +564,11 @@ public sealed class NvidiaPageViewModelTests : IDisposable
             profileService: profileService,
             gsyncWizardService: gsyncService,
             shaderCacheService: shaderService,
+            drsClient: fakeDrs,
             snackbarService: snackbar,
             logger: NullLogger<NvidiaPageViewModel>.Instance,
             getSystemInfo: () => systemInfo,
-            getGameSearchRoots: () => gameSearchRoots ?? [],
+            getGameSearchRoots: getGameSearchRoots ?? (() => gameSearchRoots ?? []),
             browseForExecutable: browseForExecutable,
             undoStorePath: undoStorePath ?? Path.Combine(_tempRoot, "undo.json"),
             shaderTargets: shaderTargets ?? []

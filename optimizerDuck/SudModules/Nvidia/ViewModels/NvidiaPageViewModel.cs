@@ -25,6 +25,7 @@ public sealed partial class NvidiaPageViewModel : ViewModel, IDisposable
     private readonly NvidiaProfileService _profileService;
     private readonly GsyncWizardService _gsyncWizardService;
     private readonly NvidiaShaderCacheService _shaderCacheService;
+    private readonly INvApiDrsClient _drsClient;
     private readonly ISnackbarService _snackbarService;
     private readonly ILogger<NvidiaPageViewModel> _logger;
     private readonly Func<SystemInfo?>? _getSystemInfo;
@@ -59,6 +60,12 @@ public sealed partial class NvidiaPageViewModel : ViewModel, IDisposable
     [NotifyPropertyChangedFor(nameof(CanRevertGsyncPreset))]
     [NotifyPropertyChangedFor(nameof(CanManageGameProfiles))]
     private bool _hasNvidiaGpu;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanApplyGsyncPreset))]
+    [NotifyPropertyChangedFor(nameof(CanRevertGsyncPreset))]
+    [NotifyPropertyChangedFor(nameof(CanManageGameProfiles))]
+    private bool _hasNvDrsAccess;
 
     [ObservableProperty]
     private NvidiaAvailability _availability = NvidiaAvailability.NoNvidiaGpu;
@@ -123,13 +130,15 @@ public sealed partial class NvidiaPageViewModel : ViewModel, IDisposable
     public bool CanRunActions => !IsScanning && !IsApplyingChange;
 
     /// <summary>Gets whether the G-Sync global preset can be applied.</summary>
-    public bool CanApplyGsyncPreset => HasNvidiaGpu && RecommendedMaxFps > 0 && CanRunActions;
+    public bool CanApplyGsyncPreset =>
+        HasNvidiaGpu && HasNvDrsAccess && RecommendedMaxFps > 0 && CanRunActions;
 
     /// <summary>Gets whether a persisted G-Sync global preset baseline can be reverted.</summary>
-    public bool CanRevertGsyncPreset => HasNvidiaGpu && HasGsyncUndoBaseline && CanRunActions;
+    public bool CanRevertGsyncPreset =>
+        HasNvidiaGpu && HasNvDrsAccess && HasGsyncUndoBaseline && CanRunActions;
 
     /// <summary>Gets whether per-game NVDRS power profile commands can run.</summary>
-    public bool CanManageGameProfiles => HasNvidiaGpu && CanRunActions;
+    public bool CanManageGameProfiles => HasNvidiaGpu && HasNvDrsAccess && CanRunActions;
 
     /// <summary>Gets whether at least one existing shader cache directory has removable data.</summary>
     public bool CanCleanShaderCache =>
@@ -148,6 +157,7 @@ public sealed partial class NvidiaPageViewModel : ViewModel, IDisposable
         NvidiaProfileService profileService,
         GsyncWizardService gsyncWizardService,
         NvidiaShaderCacheService shaderCacheService,
+        INvApiDrsClient drsClient,
         ISnackbarService snackbarService,
         ILogger<NvidiaPageViewModel> logger
     )
@@ -157,6 +167,7 @@ public sealed partial class NvidiaPageViewModel : ViewModel, IDisposable
             profileService,
             gsyncWizardService,
             shaderCacheService,
+            drsClient,
             snackbarService,
             logger,
             getSystemInfo: null,
@@ -172,6 +183,7 @@ public sealed partial class NvidiaPageViewModel : ViewModel, IDisposable
         NvidiaProfileService profileService,
         GsyncWizardService gsyncWizardService,
         NvidiaShaderCacheService shaderCacheService,
+        INvApiDrsClient drsClient,
         ISnackbarService snackbarService,
         ILogger<NvidiaPageViewModel> logger,
         Func<SystemInfo?>? getSystemInfo = null,
@@ -185,6 +197,7 @@ public sealed partial class NvidiaPageViewModel : ViewModel, IDisposable
         ArgumentNullException.ThrowIfNull(profileService);
         ArgumentNullException.ThrowIfNull(gsyncWizardService);
         ArgumentNullException.ThrowIfNull(shaderCacheService);
+        ArgumentNullException.ThrowIfNull(drsClient);
         ArgumentNullException.ThrowIfNull(snackbarService);
         ArgumentNullException.ThrowIfNull(logger);
 
@@ -193,6 +206,7 @@ public sealed partial class NvidiaPageViewModel : ViewModel, IDisposable
         _profileService = profileService;
         _gsyncWizardService = gsyncWizardService;
         _shaderCacheService = shaderCacheService;
+        _drsClient = drsClient;
         _snackbarService = snackbarService;
         _logger = logger;
         _getSystemInfo = getSystemInfo;
@@ -247,39 +261,65 @@ public sealed partial class NvidiaPageViewModel : ViewModel, IDisposable
 
             var snapshot = await snapshotTask;
             var shaderResults = await shaderScanTask;
-            ApplyShaderCacheResults(shaderResults);
-
-            Availability = snapshot.Availability;
-            var detectedGpuName = GetDetectedGpuName(systemInfo);
+            var detectedGpuName = GetDetectedGpuName(systemInfo, snapshot.Availability);
 
             if (snapshot.Availability != NvidiaAvailability.Available || snapshot.Gpus.Count == 0)
             {
+                ct.ThrowIfCancellationRequested();
+                Availability = snapshot.Availability;
+                ApplyShaderCacheResults(shaderResults);
                 ApplyUnavailableState(snapshot, detectedGpuName);
                 return;
             }
 
-            ApplyAvailableTelemetry(snapshot, snapshot.Gpus[0]);
-
+            var nvDrsAvailable = _drsClient.IsAvailable;
             var displayRefresh = await Task.Run(_gsyncWizardService.GetPrimaryDisplayRefresh, ct);
-            var gsyncStatus = await Task.Run(
-                () => _gsyncWizardService.ReadCurrentStatus(_undoStorePath),
-                ct
-            );
-            var globalPowerMode = await Task.Run(_profileService.ReadGlobalPowerMode, ct);
-            var gameRoots = _getGameSearchRoots?.Invoke() ?? NvidiaProfileService.GetDefaultSearchRoots();
-            var discoveredGames = await Task.Run(
-                () => DiscoverProfilesIncludingCustom(gameRoots),
-                ct
-            );
+            GsyncPresetStatus? gsyncStatus = null;
+            List<DetectedGameProfile>? discoveredGames = null;
 
-            ApplyDisplayRefresh(displayRefresh);
-            ApplyGsyncStatus(gsyncStatus);
-            GlobalPowerModeDisplay = FormatPowerMode(globalPowerMode);
-
-            GameProfiles.Clear();
-            foreach (var profile in discoveredGames)
+            if (nvDrsAvailable)
             {
-                GameProfiles.Add(profile);
+                gsyncStatus = await Task.Run(
+                    () => _gsyncWizardService.ReadCurrentStatus(_undoStorePath),
+                    ct
+                );
+                discoveredGames = await Task.Run(
+                    () =>
+                    {
+                        var gameRoots =
+                            _getGameSearchRoots?.Invoke()
+                            ?? NvidiaProfileService.GetDefaultSearchRoots();
+                        return DiscoverProfilesIncludingCustom(gameRoots);
+                    },
+                    ct
+                );
+            }
+
+            ct.ThrowIfCancellationRequested();
+
+            Availability = snapshot.Availability;
+            ApplyShaderCacheResults(shaderResults);
+            ApplyAvailableTelemetry(snapshot, snapshot.Gpus[0], nvDrsAvailable);
+            ApplyDisplayRefresh(displayRefresh);
+
+            if (nvDrsAvailable && gsyncStatus is not null && discoveredGames is not null)
+            {
+                ApplyGsyncStatus(gsyncStatus);
+                GlobalPowerModeDisplay = FormatPowerMode(gsyncStatus.GlobalPowerMode);
+
+                GameProfiles.Clear();
+                foreach (var profile in discoveredGames)
+                {
+                    GameProfiles.Add(profile);
+                }
+            }
+            else
+            {
+                HasGsyncUndoBaseline = false;
+                GsyncCurrentStatusLine =
+                    "Controlos NVDRS desativados: nvapi64.dll não está disponível.";
+                GlobalPowerModeDisplay = "Indisponível (NVAPI)";
+                GameProfiles.Clear();
             }
         }
         catch (OperationCanceledException)
@@ -302,7 +342,13 @@ public sealed partial class NvidiaPageViewModel : ViewModel, IDisposable
     [RelayCommand]
     private async Task ApplyGsyncPresetAsync()
     {
-        if (!HasNvidiaGpu || IsApplyingChange || IsScanning || _displayRefresh is null)
+        if (
+            !HasNvidiaGpu
+            || !HasNvDrsAccess
+            || IsApplyingChange
+            || IsScanning
+            || _displayRefresh is null
+        )
         {
             return;
         }
@@ -366,7 +412,13 @@ public sealed partial class NvidiaPageViewModel : ViewModel, IDisposable
     [RelayCommand]
     private async Task RevertGsyncPresetAsync()
     {
-        if (!HasNvidiaGpu || !HasGsyncUndoBaseline || IsApplyingChange || IsScanning)
+        if (
+            !HasNvidiaGpu
+            || !HasNvDrsAccess
+            || !HasGsyncUndoBaseline
+            || IsApplyingChange
+            || IsScanning
+        )
         {
             return;
         }
@@ -421,7 +473,7 @@ public sealed partial class NvidiaPageViewModel : ViewModel, IDisposable
     [RelayCommand]
     private async Task ApplyGameMaxPerformanceAsync(DetectedGameProfile? profile)
     {
-        if (profile is null || !HasNvidiaGpu || IsApplyingChange || IsScanning)
+        if (profile is null || !HasNvidiaGpu || !HasNvDrsAccess || IsApplyingChange || IsScanning)
         {
             return;
         }
@@ -493,6 +545,7 @@ public sealed partial class NvidiaPageViewModel : ViewModel, IDisposable
             profile is null
             || !profile.HasUndoBaseline
             || !HasNvidiaGpu
+            || !HasNvDrsAccess
             || IsApplyingChange
             || IsScanning
         )
@@ -559,7 +612,7 @@ public sealed partial class NvidiaPageViewModel : ViewModel, IDisposable
     [RelayCommand]
     private async Task AddCustomGameExecutableAsync()
     {
-        if (!HasNvidiaGpu || IsApplyingChange || IsScanning)
+        if (!HasNvidiaGpu || !HasNvDrsAccess || IsApplyingChange || IsScanning)
         {
             return;
         }
@@ -802,6 +855,7 @@ public sealed partial class NvidiaPageViewModel : ViewModel, IDisposable
     private void ApplyUnavailableState(NvidiaDiagnosticSnapshot snapshot, string? detectedGpuName)
     {
         HasNvidiaGpu = false;
+        HasNvDrsAccess = false;
         _displayRefresh = null;
         RecommendedMaxFps = 0;
         GsyncAdvisoryNote = null;
@@ -837,9 +891,14 @@ public sealed partial class NvidiaPageViewModel : ViewModel, IDisposable
         StatusSeverity = InfoBarSeverity.Informational;
     }
 
-    private void ApplyAvailableTelemetry(NvidiaDiagnosticSnapshot snapshot, NvidiaGpuTelemetry gpu)
+    private void ApplyAvailableTelemetry(
+        NvidiaDiagnosticSnapshot snapshot,
+        NvidiaGpuTelemetry gpu,
+        bool nvDrsAvailable
+    )
     {
         HasNvidiaGpu = true;
+        HasNvDrsAccess = nvDrsAvailable;
 
         var headerParts = new List<string> { gpu.Name };
         if (!string.IsNullOrWhiteSpace(gpu.DriverVersion))
@@ -913,7 +972,13 @@ public sealed partial class NvidiaPageViewModel : ViewModel, IDisposable
         PcieHagsLine = string.Join(" · ", busParts);
 
         MotherboardHint = snapshot.MotherboardHint;
-        if (snapshot.MotherboardHint is not null)
+        if (!nvDrsAvailable)
+        {
+            StatusSeverity = InfoBarSeverity.Warning;
+            StatusMessage =
+                $"Telemetria ativa ({gpu.Name}), mas nvapi64.dll / NVDRS não está disponível. Os controlos G-Sync e perfis por jogo estão desativados.";
+        }
+        else if (snapshot.MotherboardHint is not null)
         {
             StatusSeverity = InfoBarSeverity.Warning;
             StatusMessage =
@@ -1000,14 +1065,30 @@ public sealed partial class NvidiaPageViewModel : ViewModel, IDisposable
             ? NvDrsShaderCachePreset.Unlimited
             : NvDrsShaderCachePreset.Size10Gb;
 
-    private static string? GetDetectedGpuName(SystemInfo? systemInfo)
+    private static string? GetDetectedGpuName(
+        SystemInfo? systemInfo,
+        NvidiaAvailability availability
+    )
     {
         if (systemInfo is not { IsUnknown: false })
         {
             return null;
         }
 
-        var name = systemInfo.PrimaryGpu?.Name ?? systemInfo.Gpus.FirstOrDefault()?.Name;
+        string? name = null;
+        if (availability == NvidiaAvailability.DriverToolsUnavailable)
+        {
+            name = systemInfo
+                .Gpus.FirstOrDefault(gpu =>
+                    gpu.Vendor == GpuVendor.Nvidia && !string.IsNullOrWhiteSpace(gpu.Name)
+                )
+                ?.Name;
+        }
+
+        name ??=
+            systemInfo.PrimaryGpu?.Name
+            ?? systemInfo.Gpus.FirstOrDefault(gpu => !string.IsNullOrWhiteSpace(gpu.Name))?.Name;
+
         return string.IsNullOrWhiteSpace(name) ? null : name.Trim();
     }
 
