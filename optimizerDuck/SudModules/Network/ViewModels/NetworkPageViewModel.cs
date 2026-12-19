@@ -15,17 +15,22 @@ public sealed partial class NetworkPageViewModel(
     DnsBenchmarkService dnsBenchmarkService,
     WifiDiagnosticsService wifiDiagnosticsService,
     LanScannerService lanScannerService,
+    SpeedBufferbloatService speedBufferbloatService,
     ISnackbarService snackbarService,
     ILogger<NetworkPageViewModel> logger
 ) : ViewModel, IDisposable
 {
     private CancellationTokenSource? _scanCts;
+    private CancellationTokenSource? _speedTestCts;
+    private bool _disposed;
 
     [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanRunActions))]
     [NotifyPropertyChangedFor(nameof(CanApplyDns))]
     [NotifyPropertyChangedFor(nameof(CanRevertDns))]
     [NotifyPropertyChangedFor(nameof(CanToggleUsbSuspend))]
+    [NotifyPropertyChangedFor(nameof(CanToggleWifiPowerSaving))]
+    [NotifyPropertyChangedFor(nameof(CanRunSpeedTest))]
     private bool _isScanning;
 
     [ObservableProperty]
@@ -33,7 +38,13 @@ public sealed partial class NetworkPageViewModel(
     [NotifyPropertyChangedFor(nameof(CanApplyDns))]
     [NotifyPropertyChangedFor(nameof(CanRevertDns))]
     [NotifyPropertyChangedFor(nameof(CanToggleUsbSuspend))]
+    [NotifyPropertyChangedFor(nameof(CanToggleWifiPowerSaving))]
+    [NotifyPropertyChangedFor(nameof(CanRunSpeedTest))]
     private bool _isApplyingChange;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanRunSpeedTest))]
+    private bool _isRunningSpeedTest;
 
     [ObservableProperty]
     private string _statusMessage = "Pronto para diagnosticar Wi-Fi, DNS, rota do router e dispositivos na rede.";
@@ -80,17 +91,47 @@ public sealed partial class NetworkPageViewModel(
     private bool _hasUsbSuspendInfo;
 
     [ObservableProperty]
+    private bool _wifiPowerSavingMaxPerformance;
+
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanToggleWifiPowerSaving))]
+    private bool _hasWifiPowerSavingInfo;
+
+    [ObservableProperty]
+    private string _speedTestProgressMessage =
+        "Clique em 'Testar Velocidade & Bufferbloat' para medir Download, Upload e picos de latência sob carga.";
+
+    [ObservableProperty]
+    private SpeedBufferbloatResult? _speedTestResult;
+
+    [ObservableProperty]
+    private string _speedGradeDisplay = "—";
+
+    [ObservableProperty]
+    private string _speedSummaryHeadline = "Teste ainda não executado";
+
+    [ObservableProperty]
+    private string _speedDetailsLine =
+        "Mede latência em repouso, Download (10 MB) e Upload (4 MB) com pings paralelos para classificar o bufferbloat (A+ a F).";
+
+    [ObservableProperty]
+    private InfoBarSeverity _speedSeverity = InfoBarSeverity.Informational;
+
+    [ObservableProperty]
     [NotifyPropertyChangedFor(nameof(CanRevertDns))]
     private DnsUndoPlan? _lastDnsUndoPlan;
 
     public ObservableCollection<DnsBenchmarkResult> DnsResults { get; } = [];
     public ObservableCollection<LanDevice> LanDevices { get; } = [];
+    public ObservableCollection<RouteHop> RouteHops { get; } = [];
     public IReadOnlyList<DnsProviderPreset> DnsPresets => DnsBenchmarkService.DefaultPresets;
 
     public bool CanRunActions => !IsScanning && !IsApplyingChange;
     public bool CanApplyDns => HasActiveInterface && CanRunActions;
     public bool CanRevertDns => LastDnsUndoPlan is not null && CanRunActions;
     public bool CanToggleUsbSuspend => HasUsbSuspendInfo && CanRunActions;
+    public bool CanToggleWifiPowerSaving => HasWifiPowerSavingInfo && CanRunActions;
+    public bool CanRunSpeedTest => !IsRunningSpeedTest && !IsApplyingChange;
 
     protected override async Task InitializeOnceAsync()
     {
@@ -100,6 +141,7 @@ public sealed partial class NetworkPageViewModel(
     public override void OnNavigatedFrom()
     {
         _scanCts?.Cancel();
+        _speedTestCts?.Cancel();
         base.OnNavigatedFrom();
     }
 
@@ -323,11 +365,173 @@ public sealed partial class NetworkPageViewModel(
         }
     }
 
+    [RelayCommand]
+    private async Task ToggleWifiPowerSavingAsync()
+    {
+        if (!HasWifiPowerSavingInfo || IsApplyingChange || _disposed)
+            return;
+
+        IsApplyingChange = true;
+        try
+        {
+            var targetMaxPerf = !WifiPowerSavingMaxPerformance;
+            var targetMode = targetMaxPerf
+                ? WifiPowerSavingMode.MaximumPerformance
+                : WifiPowerSavingMode.MediumPowerSaving;
+
+            var ok = await wifiDiagnosticsService.SetWifiPowerSavingModeAsync(
+                targetMode,
+                CancellationToken.None
+            );
+
+            if (ok)
+            {
+                WifiPowerSavingMaxPerformance = targetMaxPerf;
+                snackbarService.Show(
+                    "Poupança de Energia Wi-Fi",
+                    targetMaxPerf
+                        ? "Adaptador Wi-Fi definido para Desempenho Máximo no plano de energia atual."
+                        : "Modo de poupança equilibrado reativado para o adaptador Wi-Fi.",
+                    ControlAppearance.Success,
+                    new SymbolIcon(SymbolRegular.Wifi124),
+                    TimeSpan.FromSeconds(4)
+                );
+            }
+            else
+            {
+                OnPropertyChanged(nameof(WifiPowerSavingMaxPerformance));
+                snackbarService.Show(
+                    "Erro na Energia Wi-Fi",
+                    "Não foi possível alterar o modo de poupança do adaptador Wi-Fi (verifique privilégios de Administrador).",
+                    ControlAppearance.Danger,
+                    new SymbolIcon(SymbolRegular.ErrorCircle24),
+                    TimeSpan.FromSeconds(6)
+                );
+            }
+        }
+        catch (Exception ex)
+        {
+            OnPropertyChanged(nameof(WifiPowerSavingMaxPerformance));
+            logger.LogError(ex, "Failed to toggle Wi-Fi adapter power saving mode.");
+            snackbarService.Show(
+                "Erro na Energia Wi-Fi",
+                ex.Message,
+                ControlAppearance.Danger,
+                new SymbolIcon(SymbolRegular.ErrorCircle24),
+                TimeSpan.FromSeconds(6)
+            );
+        }
+        finally
+        {
+            IsApplyingChange = false;
+        }
+    }
+
+    [RelayCommand]
+    private async Task RunSpeedTestAsync()
+    {
+        if (IsRunningSpeedTest || IsApplyingChange || _disposed)
+            return;
+
+        var nextCts = new CancellationTokenSource();
+        var oldCts = Interlocked.Exchange(ref _speedTestCts, nextCts);
+        if (oldCts is not null)
+        {
+            oldCts.Cancel();
+            oldCts.Dispose();
+        }
+
+        var ct = nextCts.Token;
+        IsRunningSpeedTest = true;
+        SpeedSeverity = InfoBarSeverity.Informational;
+        SpeedSummaryHeadline = "A executar teste de velocidade e bufferbloat...";
+        SpeedTestProgressMessage = "A iniciar medições...";
+
+        var progress = new Progress<string>(msg => SpeedTestProgressMessage = msg);
+
+        try
+        {
+            var result = await speedBufferbloatService.RunTestAsync(progress, ct);
+            ApplySpeedTestResult(result);
+        }
+        catch (OperationCanceledException)
+        {
+            SpeedSeverity = InfoBarSeverity.Informational;
+            SpeedSummaryHeadline = "Teste de velocidade cancelado";
+            SpeedTestProgressMessage = "Teste cancelado pelo utilizador.";
+        }
+        catch (Exception ex)
+        {
+            logger.LogError(ex, "Speed and bufferbloat test failed unexpectedly.");
+            SpeedSeverity = InfoBarSeverity.Error;
+            SpeedGradeDisplay = "—";
+            SpeedSummaryHeadline = "Erro no teste de velocidade";
+            SpeedDetailsLine = ex.Message;
+            SpeedTestProgressMessage = ex.Message;
+        }
+        finally
+        {
+            IsRunningSpeedTest = false;
+        }
+    }
+
+    [RelayCommand]
+    private void CancelSpeedTest()
+    {
+        _speedTestCts?.Cancel();
+    }
+
+    private void ApplySpeedTestResult(SpeedBufferbloatResult result)
+    {
+        SpeedTestResult = result;
+        SpeedGradeDisplay = result.GradeDisplay;
+
+        if (!result.Succeeded)
+        {
+            SpeedSeverity = InfoBarSeverity.Error;
+            SpeedSummaryHeadline = "Não foi possível medir a velocidade";
+            SpeedDetailsLine = result.ErrorMessage ?? result.SummaryNote;
+            SpeedTestProgressMessage = SpeedDetailsLine;
+            return;
+        }
+
+        var dlText = result.DownloadMbps.HasValue ? $"{result.DownloadMbps.Value:0.0} Mbps" : "—";
+        var ulText = result.UploadMbps.HasValue ? $"{result.UploadMbps.Value:0.0} Mbps" : "—";
+        var idleText = result.IdleLatencyMs.HasValue ? $"{result.IdleLatencyMs.Value:0.0} ms" : "—";
+        var jitterText = result.IdleJitterMs.HasValue ? $"{result.IdleJitterMs.Value:0.0} ms" : "—";
+        var dlPingText = result.DownloadLoadedLatencyMs.HasValue
+            ? $"{result.DownloadLoadedLatencyMs.Value:0.0} ms"
+            : "—";
+        var ulPingText = result.UploadLoadedLatencyMs.HasValue
+            ? $"{result.UploadLoadedLatencyMs.Value:0.0} ms"
+            : "—";
+
+        SpeedSummaryHeadline =
+            $"Download: {dlText}  |  Upload: {ulText}  |  Bufferbloat: {result.GradeDisplay}";
+        SpeedDetailsLine =
+            $"Ping Repouso: {idleText} (Jitter {jitterText}) • Sob Download: {dlPingText} • Sob Upload: {ulPingText}\n{result.SummaryNote}";
+        SpeedTestProgressMessage = result.SummaryNote;
+
+        SpeedSeverity = result.UploadSaturationWarning
+            ? InfoBarSeverity.Warning
+            : result.Grade switch
+            {
+                BufferbloatGrade.APlus or BufferbloatGrade.A => InfoBarSeverity.Success,
+                BufferbloatGrade.B => InfoBarSeverity.Informational,
+                BufferbloatGrade.C => InfoBarSeverity.Warning,
+                BufferbloatGrade.D or BufferbloatGrade.F => InfoBarSeverity.Error,
+                _ => InfoBarSeverity.Informational,
+            };
+    }
+
     private void ApplyWifiStatus(WifiStatus status)
     {
         WifiStatus = status;
         HasUsbSuspendInfo = status.UsbSelectiveSuspendEnabled.HasValue;
         UsbSelectiveSuspendEnabled = status.UsbSelectiveSuspendEnabled ?? false;
+        HasWifiPowerSavingInfo = status.HasWifiAdapter && status.WifiPowerSavingMode.HasValue;
+        WifiPowerSavingMaxPerformance =
+            status.WifiPowerSavingMode == WifiPowerSavingMode.MaximumPerformance;
 
         if (!status.HasWifiAdapter)
         {
@@ -354,6 +558,10 @@ public sealed partial class NetworkPageViewModel(
     {
         DoubleNatReport = report;
         RouterFingerprint = fp;
+
+        RouteHops.Clear();
+        foreach (var hop in report.Hops)
+            RouteHops.Add(hop);
 
         var routerLabel =
             fp.DetectedVendor is not null
@@ -396,7 +604,19 @@ public sealed partial class NetworkPageViewModel(
 
     public void Dispose()
     {
-        _scanCts?.Cancel();
-        _scanCts?.Dispose();
+        _disposed = true;
+        var scanCts = Interlocked.Exchange(ref _scanCts, null);
+        if (scanCts is not null)
+        {
+            scanCts.Cancel();
+            scanCts.Dispose();
+        }
+
+        var speedCts = Interlocked.Exchange(ref _speedTestCts, null);
+        if (speedCts is not null)
+        {
+            speedCts.Cancel();
+            speedCts.Dispose();
+        }
     }
 }

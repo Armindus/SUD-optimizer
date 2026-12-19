@@ -86,6 +86,7 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<DnsBenchmarkService>();
         services.AddSingleton<WifiDiagnosticsService>();
         services.AddSingleton<LanScannerService>();
+        services.AddSingleton<SpeedBufferbloatService>();
         services.AddSingleton<NetworkPageViewModel>();
         services.AddSingleton<NetworkPage>();
 

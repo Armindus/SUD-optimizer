@@ -62,32 +62,70 @@
                     </StackPanel>
                 </ui:CardControl.Header>
 
-                <StackPanel Orientation="Horizontal">
-                    <ui:TextBlock
-                        Margin="0,0,10,0"
-                        VerticalAlignment="Center"
-                        FontTypography="Caption"
-                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                        Text="Suspensão Seletiva USB" />
-                    <ui:ToggleSwitch
-                        Command="{Binding ViewModel.ToggleUsbSelectiveSuspendCommand}"
-                        Cursor="Hand"
-                        IsChecked="{Binding ViewModel.UsbSelectiveSuspendEnabled, Mode=OneWay}"
-                        IsEnabled="{Binding ViewModel.CanToggleUsbSuspend}"
-                        OffContent="Desativada (Ideal)"
-                        OnContent="Ativada" />
+                <StackPanel Orientation="Vertical">
+                    <StackPanel Margin="0,0,0,6" HorizontalAlignment="Right" Orientation="Horizontal">
+                        <ui:TextBlock
+                            Margin="0,0,10,0"
+                            VerticalAlignment="Center"
+                            FontTypography="Caption"
+                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                            Text="Suspensão Seletiva USB" />
+                        <ui:ToggleSwitch
+                            Command="{Binding ViewModel.ToggleUsbSelectiveSuspendCommand}"
+                            Cursor="Hand"
+                            IsChecked="{Binding ViewModel.UsbSelectiveSuspendEnabled, Mode=OneWay}"
+                            IsEnabled="{Binding ViewModel.CanToggleUsbSuspend}"
+                            OffContent="Desativada (Ideal)"
+                            OnContent="Ativada" />
+                    </StackPanel>
+                    <StackPanel HorizontalAlignment="Right" Orientation="Horizontal">
+                        <ui:TextBlock
+                            Margin="0,0,10,0"
+                            VerticalAlignment="Center"
+                            FontTypography="Caption"
+                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                            Text="Energia Adaptador Wi-Fi" />
+                        <ui:ToggleSwitch
+                            Command="{Binding ViewModel.ToggleWifiPowerSavingCommand}"
+                            Cursor="Hand"
+                            IsChecked="{Binding ViewModel.WifiPowerSavingMaxPerformance, Mode=OneWay}"
+                            IsEnabled="{Binding ViewModel.CanToggleWifiPowerSaving}"
+                            OffContent="Poupança"
+                            OnContent="Máx. Desempenho" />
+                    </StackPanel>
                 </StackPanel>
             </ui:CardControl>
 
             <!-- 2. Double NAT & Router -->
             <ui:TextBlock Style="{StaticResource SectionHeaderStyle}" Text="2. Rota do Router &amp; Detetor de Duplo NAT" />
             <ui:InfoBar
-                Margin="0,0,0,16"
+                Margin="0,0,0,8"
                 IsClosable="False"
                 IsOpen="True"
                 Message="{Binding ViewModel.NatGuidance}"
                 Severity="{Binding ViewModel.NatSeverity}"
                 Title="{Binding ViewModel.NatHeadline}" />
+            <ui:Card
+                Margin="0,0,0,16"
+                Padding="12"
+                Visibility="{Binding ViewModel.RouteHops.Count, Converter={StaticResource GreaterThanZeroToVisibilityConverter}}">
+                <ItemsControl ItemsSource="{Binding ViewModel.RouteHops}">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <WrapPanel Orientation="Horizontal" />
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Border Margin="0,0,8,4" Style="{StaticResource SubtlePillStyle}">
+                                <ui:TextBlock
+                                    FontTypography="Caption"
+                                    Text="{Binding DisplayLine}" />
+                            </Border>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ui:Card>
 
             <!-- 3. DNS Benchmark & Safe Switcher -->
             <ui:TextBlock Style="{StaticResource SectionHeaderStyle}" Text="3. Benchmark &amp; Troca Segura de DNS" />
@@ -166,19 +204,26 @@
 
             <!-- 4. Local Network Devices -->
             <ui:TextBlock Style="{StaticResource SectionHeaderStyle}" Text="4. Dispositivos na Rede Local (LAN)" />
-            <ui:Card Padding="16">
+            <ui:Card Margin="0,0,0,16" Padding="16">
                 <ItemsControl ItemsSource="{Binding ViewModel.LanDevices}">
                     <ItemsControl.ItemTemplate>
                         <DataTemplate>
-                            <Grid Margin="0,4" ColumnDefinitions="140,170,*,80">
+                            <Grid Margin="0,4" ColumnDefinitions="140,170,*,Auto,80">
                                 <ui:TextBlock Grid.Column="0" FontTypography="BodyStrong" Text="{Binding IpAddress}" />
                                 <ui:TextBlock
                                     Grid.Column="1"
                                     Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                     Text="{Binding MacAddress}" />
                                 <ui:TextBlock Grid.Column="2" Text="{Binding Vendor}" />
-                                <ui:TextBlock
+                                <Border
                                     Grid.Column="3"
+                                    Margin="8,0"
+                                    Style="{StaticResource SubtlePillStyle}"
+                                    Visibility="{Binding HasRoleBadge, Converter={StaticResource BoolToVisibilityConverter}}">
+                                    <ui:TextBlock FontTypography="Caption" Text="{Binding RoleBadge}" />
+                                </Border>
+                                <ui:TextBlock
+                                    Grid.Column="4"
                                     HorizontalAlignment="Right"
                                     Foreground="{DynamicResource TextFillColorSecondaryBrush}"
                                     Text="{Binding RttMs, StringFormat='{}{0} ms', TargetNullValue='—'}" />
@@ -186,6 +231,51 @@
                         </DataTemplate>
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
+            </ui:Card>
+
+            <!-- 5. Speed & Bufferbloat Test (Opt-in) -->
+            <ui:TextBlock Style="{StaticResource SectionHeaderStyle}" Text="5. Teste de Velocidade &amp; Bufferbloat (Opcional)" />
+            <ui:Card Padding="16">
+                <StackPanel>
+                    <Grid Margin="0,0,0,12" ColumnDefinitions="*,Auto,Auto">
+                        <StackPanel Grid.Column="0">
+                            <ui:TextBlock
+                                FontTypography="BodyStrong"
+                                Text="{Binding ViewModel.SpeedSummaryHeadline}"
+                                TextWrapping="Wrap" />
+                            <ui:TextBlock
+                                Margin="0,2,0,0"
+                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                Text="{Binding ViewModel.SpeedTestProgressMessage}"
+                                TextWrapping="Wrap" />
+                        </StackPanel>
+                        <ui:Button
+                            Grid.Column="1"
+                            Margin="8,0,0,0"
+                            Appearance="Primary"
+                            Command="{Binding ViewModel.RunSpeedTestCommand}"
+                            Content="Testar Velocidade &amp; Bufferbloat"
+                            Cursor="Hand"
+                            Icon="{ui:SymbolIcon Play24}"
+                            IsEnabled="{Binding ViewModel.CanRunSpeedTest}" />
+                        <ui:Button
+                            Grid.Column="2"
+                            Margin="8,0,0,0"
+                            Appearance="Secondary"
+                            Command="{Binding ViewModel.CancelSpeedTestCommand}"
+                            Content="Cancelar"
+                            Cursor="Hand"
+                            Icon="{ui:SymbolIcon Stop24}"
+                            IsEnabled="{Binding ViewModel.IsRunningSpeedTest}" />
+                    </Grid>
+
+                    <ui:InfoBar
+                        IsClosable="False"
+                        IsOpen="True"
+                        Message="{Binding ViewModel.SpeedDetailsLine}"
+                        Severity="{Binding ViewModel.SpeedSeverity}"
+                        Title="{Binding ViewModel.SpeedGradeDisplay, StringFormat='Nota Bufferbloat: {0}'}" />
+                </StackPanel>
             </ui:Card>
         </StackPanel>
     </ScrollViewer>
