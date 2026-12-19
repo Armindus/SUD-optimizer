@@ -519,10 +519,141 @@ public class GsyncWizardServiceTests : IDisposable
             var revertResult = service.RevertPreset(undoPath);
             Assert.False(revertResult.Succeeded);
             Assert.False(string.IsNullOrWhiteSpace(revertResult.Error));
+            Assert.Contains("undo store", revertResult.Error, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(
+                "No persisted G-Sync undo baseline was found.",
+                revertResult.Error,
+                StringComparison.OrdinalIgnoreCase
+            );
         }
 
         var state = NvidiaUndoStore.Load(undoPath);
         Assert.Equal(5, state.GlobalSettings.Count);
+    }
+
+    [Fact]
+    public void PersistGlobalBaselines_MergesMissingKeysFirstWriteWinsAndSkipsNoOpWrite()
+    {
+        var undoPath = Path.Combine(_tempRoot, "batch-global-undo.json");
+        var originalPstate = new NvDrsSettingBackup(
+            Existed: true,
+            Value: NvApiDrsConstants.PreferredPstatePreferMax
+        );
+        NvidiaUndoStore.PersistGlobalBaseline(
+            undoPath,
+            NvApiDrsConstants.PreferredPstateId,
+            originalPstate
+        );
+
+        var candidates = new Dictionary<uint, NvDrsSettingBackup>
+        {
+            [NvApiDrsConstants.VSyncModeId] = new(true, NvApiDrsConstants.VSyncUse3DApp),
+            [NvApiDrsConstants.FrameRateLimiterV3Id] = new(false, 0u),
+            [NvApiDrsConstants.BackgroundAppMaxFpsId] = new(false, 0u),
+            [NvApiDrsConstants.ShaderDiskCacheMaxSizeId] = new(true, 4096u),
+            [NvApiDrsConstants.PreferredPstateId] = new(
+                true,
+                NvApiDrsConstants.PreferredPstateAdaptive
+            ),
+        };
+
+        var merged = NvidiaUndoStore.PersistGlobalBaselines(undoPath, candidates);
+
+        Assert.Equal(5, merged.Count);
+        Assert.Equal(originalPstate, merged[NvApiDrsConstants.PreferredPstateId]);
+        Assert.Equal(
+            new NvDrsSettingBackup(true, NvApiDrsConstants.VSyncUse3DApp),
+            merged[NvApiDrsConstants.VSyncModeId]
+        );
+
+        var persisted = NvidiaUndoStore.Load(undoPath);
+        Assert.Equal(5, persisted.GlobalSettings.Count);
+        Assert.Equal(originalPstate, persisted.GlobalSettings[NvApiDrsConstants.PreferredPstateId]);
+
+        var sentinelTime = new DateTime(2020, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        File.SetLastWriteTimeUtc(undoPath, sentinelTime);
+
+        var secondCall = NvidiaUndoStore.PersistGlobalBaselines(undoPath, candidates);
+        Assert.Equal(5, secondCall.Count);
+        Assert.Equal(originalPstate, secondCall[NvApiDrsConstants.PreferredPstateId]);
+        Assert.Equal(sentinelTime, File.GetLastWriteTimeUtc(undoPath));
+    }
+
+    [Fact]
+    public void LoadStrict_DoesNotBackupCorruptFileAndThrowsWhenLocked()
+    {
+        var corruptPath = Path.Combine(_tempRoot, "corrupt-strict.json");
+        File.WriteAllText(corruptPath, "{ invalid json");
+
+        var corruptState = NvidiaUndoStore.LoadStrict(corruptPath);
+        Assert.Empty(corruptState.GlobalSettings);
+        Assert.Empty(corruptState.GameProfiles);
+        Assert.Empty(Directory.GetFiles(_tempRoot, "corrupt-strict.json.corrupt-*.bak"));
+
+        var lockedPath = Path.Combine(_tempRoot, "locked-strict.json");
+        File.WriteAllText(lockedPath, "{}");
+        using var exclusiveLock = new FileStream(
+            lockedPath,
+            FileMode.Open,
+            FileAccess.ReadWrite,
+            FileShare.None
+        );
+        Assert.Throws<IOException>(() => NvidiaUndoStore.LoadStrict(lockedPath));
+    }
+
+    [Fact]
+    public void ApplyPreset_PreservesExistingPowerBaselineAndPersistsAllFiveKeysAtomically()
+    {
+        var undoPath = Path.Combine(_tempRoot, "atomic-preset-undo.json");
+        var originalPstate = new NvDrsSettingBackup(
+            Existed: true,
+            Value: NvApiDrsConstants.PreferredPstatePreferMax
+        );
+        NvidiaUndoStore.PersistGlobalBaseline(
+            undoPath,
+            NvApiDrsConstants.PreferredPstateId,
+            originalPstate
+        );
+
+        var fakeClient = new FakeNvApiDrsClient();
+        fakeClient.SetGlobalSetting(
+            NvApiDrsConstants.VSyncModeId,
+            new NvDrsDwordReadResult(true, false, NvApiDrsConstants.VSyncUse3DApp)
+        );
+        fakeClient.SetGlobalSetting(
+            NvApiDrsConstants.ShaderDiskCacheMaxSizeId,
+            new NvDrsDwordReadResult(true, false, 4096u)
+        );
+        fakeClient.SetGlobalSetting(
+            NvApiDrsConstants.PreferredPstateId,
+            new NvDrsDwordReadResult(true, false, NvApiDrsConstants.PreferredPstateAdaptive)
+        );
+
+        var service = new GsyncWizardService(fakeClient);
+        var plan = GsyncWizardService.BuildPresetPlan(144)!;
+
+        var applyResult = service.ApplyPreset(plan, undoPath);
+
+        Assert.True(applyResult.Succeeded, applyResult.Error);
+        var saved = NvidiaUndoStore.Load(undoPath);
+        Assert.Equal(5, saved.GlobalSettings.Count);
+        Assert.Equal(originalPstate, saved.GlobalSettings[NvApiDrsConstants.PreferredPstateId]);
+        Assert.Equal(
+            new NvDrsSettingBackup(true, NvApiDrsConstants.VSyncUse3DApp),
+            saved.GlobalSettings[NvApiDrsConstants.VSyncModeId]
+        );
+        Assert.Equal(
+            new NvDrsSettingBackup(false, 0u),
+            saved.GlobalSettings[NvApiDrsConstants.FrameRateLimiterV3Id]
+        );
+        Assert.Equal(
+            new NvDrsSettingBackup(false, 0u),
+            saved.GlobalSettings[NvApiDrsConstants.BackgroundAppMaxFpsId]
+        );
+        Assert.Equal(
+            new NvDrsSettingBackup(true, 4096u),
+            saved.GlobalSettings[NvApiDrsConstants.ShaderDiskCacheMaxSizeId]
+        );
     }
 
     private sealed class FakeNvApiDrsClient : INvApiDrsClient

@@ -62,6 +62,57 @@ public static class NvidiaUndoStore
     }
 
     /// <summary>
+    /// Persists multiple global NVDRS setting baselines in a single atomic write, preserving any
+    /// keys that are already stored (first-write-wins), and returns the resulting entries for the
+    /// requested keys.
+    /// </summary>
+    public static IReadOnlyDictionary<uint, NvDrsSettingBackup> PersistGlobalBaselines(
+        string storePath,
+        IReadOnlyDictionary<uint, NvDrsSettingBackup> candidates
+    )
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(storePath);
+        ArgumentNullException.ThrowIfNull(candidates);
+
+        var result = new Dictionary<uint, NvDrsSettingBackup>(candidates.Count);
+        if (candidates.Count == 0)
+        {
+            return result;
+        }
+
+        foreach (var candidate in candidates.Values)
+        {
+            ArgumentNullException.ThrowIfNull(candidate);
+        }
+
+        lock (_storeLock)
+        {
+            var state = LoadForMutationUnsafe(storePath);
+            var added = false;
+            foreach (var (settingId, candidate) in candidates)
+            {
+                if (state.GlobalSettings.TryGetValue(settingId, out var existing))
+                {
+                    result[settingId] = existing;
+                }
+                else
+                {
+                    state.GlobalSettings[settingId] = candidate;
+                    result[settingId] = candidate;
+                    added = true;
+                }
+            }
+
+            if (added)
+            {
+                WriteUnsafe(storePath, state);
+            }
+
+            return result;
+        }
+    }
+
+    /// <summary>
     /// Persists the original per-game NVDRS power baseline if no baseline is currently stored
     /// for <paramref name="gameKey"/> (first-write-wins).
     /// </summary>
@@ -103,6 +154,24 @@ public static class NvidiaUndoStore
         lock (_storeLock)
         {
             return LoadForReadUnsafe(storePath);
+        }
+    }
+
+    /// <summary>
+    /// Loads the persisted NVDRS undo state without creating corrupt-file backups and without
+    /// swallowing <see cref="IOException"/> or <see cref="UnauthorizedAccessException"/>. Returns
+    /// empty dictionaries when the file is missing, empty, or contains invalid JSON.
+    /// </summary>
+    public static NvidiaUndoState LoadStrict(string storePath)
+    {
+        if (string.IsNullOrWhiteSpace(storePath))
+        {
+            return CreateEmptyState();
+        }
+
+        lock (_storeLock)
+        {
+            return LoadNoBackupUnsafe(storePath);
         }
     }
 
@@ -170,21 +239,33 @@ public static class NvidiaUndoStore
     {
         try
         {
-            if (!File.Exists(storePath))
-            {
-                return CreateEmptyState();
-            }
+            return LoadNoBackupUnsafe(storePath);
+        }
+        catch
+        {
+            return CreateEmptyState();
+        }
+    }
 
-            var json = File.ReadAllText(storePath, Encoding.UTF8);
-            if (string.IsNullOrWhiteSpace(json))
-            {
-                return CreateEmptyState();
-            }
+    private static NvidiaUndoState LoadNoBackupUnsafe(string storePath)
+    {
+        if (!File.Exists(storePath))
+        {
+            return CreateEmptyState();
+        }
 
+        var json = File.ReadAllText(storePath, Encoding.UTF8);
+        if (string.IsNullOrWhiteSpace(json))
+        {
+            return CreateEmptyState();
+        }
+
+        try
+        {
             var parsed = JsonSerializer.Deserialize<NvidiaUndoState>(json, _jsonOptions);
             return parsed is null ? CreateEmptyState() : NormalizeState(parsed);
         }
-        catch
+        catch (JsonException)
         {
             return CreateEmptyState();
         }

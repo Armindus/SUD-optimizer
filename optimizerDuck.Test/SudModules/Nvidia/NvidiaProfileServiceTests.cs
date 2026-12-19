@@ -308,6 +308,194 @@ public class NvidiaProfileServiceTests : IDisposable
         Assert.True(state.GameProfiles.ContainsKey(lol.GameId));
     }
 
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public void EnsureGlobalPowerNormal_WhenUndoStoreLocked_RollsBackGlobalSettingAndReturnsFalse(
+        bool previouslyExisted
+    )
+    {
+        var undoPath = Path.Combine(_tempRoot, $"locked-global-{previouslyExisted}.json");
+        File.WriteAllText(undoPath, "{}");
+
+        var originalGlobal = previouslyExisted
+            ? new NvDrsDwordReadResult(
+                Found: true,
+                IsPredefined: false,
+                Value: NvApiDrsConstants.PreferredPstatePreferMax
+            )
+            : new NvDrsDwordReadResult(Found: false, IsPredefined: false, Value: 0u);
+
+        var fakeClient = new FakeNvApiDrsClient { GlobalPreferredPstate = originalGlobal };
+        var service = new NvidiaProfileService(fakeClient);
+
+        using (
+            var exclusiveLock = new FileStream(
+                undoPath,
+                FileMode.Open,
+                FileAccess.ReadWrite,
+                FileShare.None
+            )
+        )
+        {
+            var succeeded = service.EnsureGlobalPowerNormal(out var error, undoPath);
+
+            Assert.False(succeeded);
+            Assert.False(string.IsNullOrWhiteSpace(error));
+            Assert.Contains("rolled back", error, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(originalGlobal, fakeClient.GlobalPreferredPstate);
+        }
+    }
+
+    [Fact]
+    public void ApplyGameMaxPerformance_WhenUndoStoreLocked_RollsBackGameProfileAndReturnsFalse()
+    {
+        CreateDummyExe(
+            Path.Combine(_tempRoot, "Riot Games", "League of Legends", "Game", "League of Legends.exe")
+        );
+        var undoPath = Path.Combine(_tempRoot, "locked-game.json");
+        File.WriteAllText(undoPath, "{}");
+
+        var originalAppSetting = new NvDrsDwordReadResult(
+            Found: true,
+            IsPredefined: false,
+            Value: NvApiDrsConstants.PreferredPstateAdaptive
+        );
+        var fakeClient = new FakeNvApiDrsClient
+        {
+            // Keep global already at Normal so EnsureGlobalPowerNormal returns early and
+            // persistence fails specifically on PersistGameBaseline.
+            GlobalPreferredPstate = new NvDrsDwordReadResult(
+                Found: true,
+                IsPredefined: false,
+                Value: NvApiDrsConstants.PreferredPstateOptimalPower
+            ),
+        };
+        fakeClient.SetAppSetting(
+            "League of Legends",
+            @"Game\League of Legends.exe",
+            originalAppSetting
+        );
+
+        var service = new NvidiaProfileService(fakeClient);
+        var lol = Assert.Single(service.DiscoverInstalledGames([_tempRoot], undoPath));
+
+        using (
+            var exclusiveLock = new FileStream(
+                undoPath,
+                FileMode.Open,
+                FileAccess.ReadWrite,
+                FileShare.None
+            )
+        )
+        {
+            var applied = service.ApplyGameMaxPerformance(lol, out var error, undoPath);
+
+            Assert.False(applied);
+            Assert.False(string.IsNullOrWhiteSpace(error));
+            Assert.Contains("rolled back", error, StringComparison.OrdinalIgnoreCase);
+            Assert.Equal(1, fakeClient.AppApplyCalls);
+            Assert.Equal(originalAppSetting, fakeClient.LastRevertPreviousSetting);
+            Assert.Equal(
+                originalAppSetting,
+                fakeClient.ReadAppDwordSetting(
+                    lol.ProfileName,
+                    lol.ExecutableName,
+                    NvApiDrsConstants.PreferredPstateId
+                )
+            );
+        }
+    }
+
+    [Fact]
+    public void RevertGamePowerMode_WhenUndoStoreLocked_ReturnsStoreErrorInsteadOfMissingBaseline()
+    {
+        CreateDummyExe(
+            Path.Combine(_tempRoot, "Riot Games", "League of Legends", "Game", "League of Legends.exe")
+        );
+        var undoPath = Path.Combine(_tempRoot, "locked-revert.json");
+
+        var fakeClient = new FakeNvApiDrsClient
+        {
+            GlobalPreferredPstate = new NvDrsDwordReadResult(
+                Found: true,
+                IsPredefined: false,
+                Value: NvApiDrsConstants.PreferredPstateOptimalPower
+            ),
+        };
+        var service = new NvidiaProfileService(fakeClient);
+        var lol = Assert.Single(service.DiscoverInstalledGames([_tempRoot], undoPath));
+        Assert.True(service.ApplyGameMaxPerformance(lol, out var applyError, undoPath), applyError);
+
+        using (
+            var exclusiveLock = new FileStream(
+                undoPath,
+                FileMode.Open,
+                FileAccess.ReadWrite,
+                FileShare.None
+            )
+        )
+        {
+            var reverted = service.RevertGamePowerMode(lol.GameId, out var revertError, undoPath);
+
+            Assert.False(reverted);
+            Assert.False(string.IsNullOrWhiteSpace(revertError));
+            Assert.Contains("undo store", revertError, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(
+                "No persisted undo baseline",
+                revertError,
+                StringComparison.OrdinalIgnoreCase
+            );
+            Assert.Null(fakeClient.LastRevertPreviousSetting);
+        }
+
+        var state = NvidiaUndoStore.Load(undoPath);
+        Assert.True(state.GameProfiles.ContainsKey(lol.GameId));
+    }
+
+    [Fact]
+    public void RevertGamePowerMode_WhenRemoveGameKeyFailsAfterDrsRevert_ReturnsFailureError()
+    {
+        CreateDummyExe(
+            Path.Combine(_tempRoot, "Riot Games", "League of Legends", "Game", "League of Legends.exe")
+        );
+        var undoPath = Path.Combine(_tempRoot, "locked-after-revert.json");
+
+        var fakeClient = new FakeNvApiDrsClient
+        {
+            GlobalPreferredPstate = new NvDrsDwordReadResult(
+                Found: true,
+                IsPredefined: false,
+                Value: NvApiDrsConstants.PreferredPstateOptimalPower
+            ),
+        };
+        var service = new NvidiaProfileService(fakeClient);
+        var lol = Assert.Single(service.DiscoverInstalledGames([_tempRoot], undoPath));
+        Assert.True(service.ApplyGameMaxPerformance(lol, out var applyError, undoPath), applyError);
+
+        FileStream? lockHeldDuringRemove = null;
+        try
+        {
+            fakeClient.OnRevertAppDwordSetting = () =>
+                lockHeldDuringRemove = new FileStream(
+                    undoPath,
+                    FileMode.Open,
+                    FileAccess.ReadWrite,
+                    FileShare.None
+                );
+
+            var reverted = service.RevertGamePowerMode(lol.GameId, out var revertError, undoPath);
+
+            Assert.False(reverted);
+            Assert.False(string.IsNullOrWhiteSpace(revertError));
+            Assert.Contains("undo store", revertError, StringComparison.OrdinalIgnoreCase);
+        }
+        finally
+        {
+            lockHeldDuringRemove?.Dispose();
+        }
+    }
+
     [Fact]
     public void NvidiaUndoStore_CorruptJson_ReturnsEmptyStateWithoutThrowing()
     {
@@ -527,6 +715,7 @@ public class NvidiaProfileServiceTests : IDisposable
         public bool FailAppReverts { get; set; }
         public int AppApplyCalls { get; private set; }
         public NvDrsDwordReadResult? LastRevertPreviousSetting { get; private set; }
+        public Action? OnRevertAppDwordSetting { get; set; }
 
         public NvDrsDwordReadResult GlobalPreferredPstate { get; set; } = new(false, false, 0u);
 
@@ -626,6 +815,7 @@ public class NvidiaProfileServiceTests : IDisposable
             _ = profileName;
             _ = settingId;
             LastRevertPreviousSetting = previousSetting;
+            OnRevertAppDwordSetting?.Invoke();
 
             if (FailAppReverts)
             {

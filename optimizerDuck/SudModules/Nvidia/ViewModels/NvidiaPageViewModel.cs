@@ -493,6 +493,12 @@ public sealed partial class NvidiaPageViewModel : ViewModel, IDisposable
 
             if (!succeeded)
             {
+                if (_drsClient.IsAvailable)
+                {
+                    var currentGlobalPower = await Task.Run(_profileService.ReadGlobalPowerMode);
+                    GlobalPowerModeDisplay = FormatPowerMode(currentGlobalPower);
+                }
+
                 ShowSnackbar(
                     "Erro no Perfil do Jogo",
                     error ?? $"Não foi possível otimizar '{profile.DisplayName}'.",

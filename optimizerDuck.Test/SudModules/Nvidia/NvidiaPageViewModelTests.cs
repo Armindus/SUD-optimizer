@@ -417,6 +417,72 @@ public sealed class NvidiaPageViewModelTests : IDisposable
         });
 
     [Fact]
+    public Task ApplyGameMaxPerformanceCommand_WhenGlobalNormalizedButAppWriteFails_RefreshesGlobalPowerModeDisplay() =>
+        RunInStaThreadAsync(async () =>
+        {
+            var gamesRoot = Path.Combine(_tempRoot, "Games");
+            WriteFile(
+                Path.Combine(gamesRoot, "Riot Games", "League of Legends", "Game"),
+                "League of Legends.exe",
+                string.Empty
+            );
+            var snackbar = new FakeSnackbarService();
+            var nvidiaSystemInfo = CreateSystemInfo(
+                motherboard: "MSI MAG B550 TOMAHAWK",
+                new GpuInfo { Name = "NVIDIA GeForce RTX 4060", Vendor = GpuVendor.Nvidia }
+            );
+            var telemetry = new NvidiaTelemetryService(
+                runNvidiaSmiXml: _ => Task.FromResult<string?>(Rtx4060Xml),
+                readRegistryValue: (_, _) => 2
+            );
+            var fakeDrs = new FakeNvApiDrsClient();
+            fakeDrs.SetGlobalSetting(
+                NvApiDrsConstants.PreferredPstateId,
+                new NvDrsDwordReadResult(
+                    Found: true,
+                    IsPredefined: false,
+                    Value: NvApiDrsConstants.PreferredPstatePreferMax
+                )
+            );
+            var undoPath = Path.Combine(_tempRoot, "partial-fail-undo.json");
+
+            using var vm = CreateViewModel(
+                telemetry,
+                fakeDrs,
+                snackbar,
+                systemInfo: nvidiaSystemInfo,
+                gameSearchRoots: [gamesRoot],
+                undoStorePath: undoPath,
+                shaderTargets: []
+            );
+
+            await vm.RefreshCommand.ExecuteAsync(null);
+            var lol = Assert.Single(vm.GameProfiles);
+            Assert.Contains(
+                "Desempenho Máximo",
+                vm.GlobalPowerModeDisplay,
+                StringComparison.OrdinalIgnoreCase
+            );
+
+            fakeDrs.FailAppApplies = true;
+            await vm.ApplyGameMaxPerformanceCommand.ExecuteAsync(lol);
+
+            Assert.Equal(
+                NvApiDrsConstants.PreferredPstateOptimalPower,
+                fakeDrs.ReadGlobalDwordSetting(NvApiDrsConstants.PreferredPstateId).Value
+            );
+            Assert.Contains("Normal", vm.GlobalPowerModeDisplay, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(
+                "Desempenho Máximo",
+                vm.GlobalPowerModeDisplay,
+                StringComparison.OrdinalIgnoreCase
+            );
+            var unchangedProfile = Assert.Single(vm.GameProfiles);
+            Assert.False(unchangedProfile.HasUndoBaseline);
+            Assert.Contains(snackbar.Shown, s => s.Appearance == ControlAppearance.Danger);
+        });
+
+    [Fact]
     public Task AddCustomGameExecutableCommand_AddsProfileAndShowsSnackbar() =>
         RunInStaThreadAsync(async () =>
         {
@@ -667,6 +733,7 @@ public sealed class NvidiaPageViewModelTests : IDisposable
         );
 
         public bool IsAvailable { get; set; } = true;
+        public bool FailAppApplies { get; set; }
 
         public void SetGlobalSetting(uint settingId, NvDrsDwordReadResult value) =>
             _globalSettings[settingId] = value;
@@ -733,6 +800,17 @@ public sealed class NvidiaPageViewModelTests : IDisposable
             _ = profileName;
             _ = friendlyName;
             var previous = ReadAppDwordSetting(profileName, executableName, settingId);
+            if (FailAppApplies)
+            {
+                return new NvDrsAppMutationResult(
+                    false,
+                    false,
+                    false,
+                    previous,
+                    "Simulated app apply failure."
+                );
+            }
+
             _appSettings[executableName] = new NvDrsDwordReadResult(true, false, value);
             return new NvDrsAppMutationResult(true, false, false, previous, null);
         }

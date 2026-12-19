@@ -446,11 +446,36 @@ public sealed partial class NvidiaProfileService
             return false;
         }
 
-        NvidiaUndoStore.PersistGlobalBaseline(
-            storePath,
-            NvApiDrsConstants.PreferredPstateId,
-            ToBackup(previous)
-        );
+        var previousBackup = ToBackup(previous);
+        try
+        {
+            NvidiaUndoStore.PersistGlobalBaseline(
+                storePath,
+                NvApiDrsConstants.PreferredPstateId,
+                previousBackup
+            );
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            string? rollbackError;
+            var rolledBack = previousBackup.Existed
+                ? _drsClient.WriteGlobalDwordSettings(
+                    new Dictionary<uint, uint>
+                    {
+                        [NvApiDrsConstants.PreferredPstateId] = previousBackup.Value,
+                    },
+                    out rollbackError
+                )
+                : _drsClient.RestoreGlobalSettingsDefault(
+                    [NvApiDrsConstants.PreferredPstateId],
+                    out rollbackError
+                );
+
+            error = rolledBack
+                ? $"Failed to persist global power undo baseline ({ex.Message}); global power setting was rolled back."
+                : $"Failed to persist global power undo baseline ({ex.Message}), and NVDRS rollback failed ({rollbackError ?? "unknown error"}).";
+            return false;
+        }
 
         error = null;
         return true;
@@ -496,15 +521,33 @@ public sealed partial class NvidiaProfileService
             return false;
         }
 
-        NvidiaUndoStore.PersistGameBaseline(
-            storePath,
-            game.GameId,
-            new NvDrsGameProfileBackup(
+        try
+        {
+            NvidiaUndoStore.PersistGameBaseline(
+                storePath,
+                game.GameId,
+                new NvDrsGameProfileBackup(
+                    game.ProfileName,
+                    game.ExecutableName,
+                    ToBackup(mutation.PreviousPowerSetting)
+                )
+            );
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            var rolledBack = _drsClient.RevertAppDwordSetting(
                 game.ProfileName,
                 game.ExecutableName,
-                ToBackup(mutation.PreviousPowerSetting)
-            )
-        );
+                NvApiDrsConstants.PreferredPstateId,
+                mutation.PreviousPowerSetting,
+                out var rollbackError
+            );
+
+            error = rolledBack
+                ? $"Failed to persist undo baseline for {game.DisplayName} ({ex.Message}); game profile setting was rolled back."
+                : $"Failed to persist undo baseline for {game.DisplayName} ({ex.Message}), and NVDRS rollback failed ({rollbackError ?? "unknown error"}).";
+            return false;
+        }
 
         error = null;
         return true;
@@ -529,7 +572,17 @@ public sealed partial class NvidiaProfileService
         }
 
         var storePath = ResolveUndoStorePath(undoStorePath);
-        var undoState = NvidiaUndoStore.Load(storePath);
+        NvidiaUndoState undoState;
+        try
+        {
+            undoState = NvidiaUndoStore.LoadStrict(storePath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            error = $"Failed to read NVIDIA undo store: {ex.Message}";
+            return false;
+        }
+
         if (!undoState.GameProfiles.TryGetValue(gameId, out var backup))
         {
             error = $"No persisted undo baseline found for '{gameId}'.";
@@ -555,7 +608,16 @@ public sealed partial class NvidiaProfileService
             return false;
         }
 
-        NvidiaUndoStore.RemoveGameKey(storePath, gameId);
+        try
+        {
+            NvidiaUndoStore.RemoveGameKey(storePath, gameId);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            error = $"Failed to update NVIDIA undo store after revert: {ex.Message}";
+            return false;
+        }
+
         error = null;
         return true;
     }

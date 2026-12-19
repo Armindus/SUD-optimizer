@@ -199,10 +199,7 @@ public sealed partial class GsyncWizardService
         var storePath = ResolveUndoStorePath(undoStorePath);
         try
         {
-            foreach (var (settingId, backup) in baselines)
-            {
-                NvidiaUndoStore.PersistGlobalBaseline(storePath, settingId, backup);
-            }
+            NvidiaUndoStore.PersistGlobalBaselines(storePath, baselines);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
@@ -229,7 +226,15 @@ public sealed partial class GsyncWizardService
         }
 
         var storePath = ResolveUndoStorePath(undoStorePath);
-        var undoState = NvidiaUndoStore.Load(storePath);
+        NvidiaUndoState undoState;
+        try
+        {
+            undoState = NvidiaUndoStore.LoadStrict(storePath);
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return (false, $"Failed to read NVIDIA undo store: {ex.Message}");
+        }
 
         if (!_gsyncSpecificSettingIds.Any(undoState.GlobalSettings.ContainsKey))
         {
