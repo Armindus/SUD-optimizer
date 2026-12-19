@@ -169,6 +169,91 @@ public sealed class SpeedBufferbloatServiceTests
         );
     }
 
+    [Fact]
+    public async Task RunTestAsync_FastTransferUnder250Ms_StillCapturesLoadedLatencyAndGrade()
+    {
+        var phase = 0;
+        using var handler = new StubSpeedHttpHandler(
+            onGet: async ct =>
+            {
+                Volatile.Write(ref phase, 1);
+                await Task.Delay(100, ct);
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(new byte[512 * 1024]),
+                };
+            },
+            onPost: async (_, ct) =>
+            {
+                Volatile.Write(ref phase, 2);
+                await Task.Delay(100, ct);
+                return new HttpResponseMessage(HttpStatusCode.OK);
+            }
+        );
+
+        using var httpClient = new HttpClient(handler);
+        using var service = new SpeedBufferbloatService(
+            httpClient,
+            pingProbe: _ => Task.FromResult<double?>(Volatile.Read(ref phase) == 0 ? 10.0 : 20.0),
+            downloadBytes: 512 * 1024,
+            uploadBytes: 512 * 1024,
+            idleSampleCount: 2,
+            loadedProbeIntervalMs: 250
+        );
+
+        var result = await service.RunTestAsync(
+            cancellationToken: TestContext.Current.CancellationToken
+        );
+
+        Assert.True(result.Succeeded);
+        Assert.NotNull(result.DownloadLoadedLatencyMs);
+        Assert.NotNull(result.UploadLoadedLatencyMs);
+        Assert.Equal(BufferbloatGrade.A, result.Grade);
+    }
+
+    [Fact]
+    public async Task RunTestAsync_SevereBufferbloatWithUploadWarning_KeepsSevereNoteAndWarning()
+    {
+        var phase = 0;
+        using var handler = new StubSpeedHttpHandler(
+            onGet: async ct =>
+            {
+                Volatile.Write(ref phase, 1);
+                await Task.Delay(120, ct);
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(new byte[128 * 1024]),
+                };
+            },
+            onPost: async (_, ct) =>
+            {
+                Volatile.Write(ref phase, 2);
+                await Task.Delay(120, ct);
+                return new HttpResponseMessage(HttpStatusCode.OK);
+            }
+        );
+
+        using var httpClient = new HttpClient(handler);
+        using var service = new SpeedBufferbloatService(
+            httpClient,
+            pingProbe: _ => Task.FromResult<double?>(Volatile.Read(ref phase) == 0 ? 15.0 : 380.0),
+            downloadBytes: 128 * 1024,
+            uploadBytes: 128 * 1024,
+            idleSampleCount: 2,
+            loadedProbeIntervalMs: 250
+        );
+
+        var result = await service.RunTestAsync(
+            cancellationToken: TestContext.Current.CancellationToken
+        );
+
+        Assert.True(result.Succeeded);
+        Assert.Equal(BufferbloatGrade.F, result.Grade);
+        Assert.True(result.UploadSaturationWarning);
+        Assert.Contains("severo", result.SummaryNote, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("Upload", result.SummaryNote, StringComparison.OrdinalIgnoreCase);
+    }
+
     private sealed class StubSpeedHttpHandler(
         Func<CancellationToken, Task<HttpResponseMessage>> onGet,
         Func<HttpRequestMessage, CancellationToken, Task<HttpResponseMessage>> onPost

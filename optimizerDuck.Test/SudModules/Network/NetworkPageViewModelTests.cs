@@ -139,6 +139,86 @@ public sealed class NetworkPageViewModelTests
         Assert.NotNull(provider.GetRequiredService<NetworkPageViewModel>());
     }
 
+    [Fact]
+    public void CommandGating_SpeedTestAndScanAreMutuallyExclusive()
+    {
+        using var speedService = new SpeedBufferbloatService();
+        using var lanScanner = new LanScannerService();
+        using var vm = new NetworkPageViewModel(
+            new DoubleNatAnalyzer(),
+            new DnsBenchmarkService(),
+            new WifiDiagnosticsService(),
+            lanScanner,
+            speedService,
+            new StubSnackbarService(),
+            NullLogger<NetworkPageViewModel>.Instance
+        );
+
+        vm.IsScanning = true;
+        Assert.False(vm.CanRunSpeedTest);
+
+        vm.IsScanning = false;
+        Assert.True(vm.CanRunSpeedTest);
+
+        vm.IsRunningSpeedTest = true;
+        Assert.False(vm.CanRunActions);
+        Assert.False(vm.CanApplyDns);
+        Assert.False(vm.CanRevertDns);
+        Assert.False(vm.CanToggleUsbSuspend);
+        Assert.False(vm.CanToggleWifiPowerSaving);
+    }
+
+    [Fact]
+    public async Task RunSpeedTestCommand_SevereBufferbloatWithSlowUpload_KeepsErrorSeverity()
+    {
+        var phase = 0;
+        using var handler = new StubHttpHandler(
+            onGet: async ct =>
+            {
+                Volatile.Write(ref phase, 1);
+                await Task.Delay(120, ct);
+                return new HttpResponseMessage(HttpStatusCode.OK)
+                {
+                    Content = new ByteArrayContent(new byte[128 * 1024]),
+                };
+            },
+            onPost: async ct =>
+            {
+                Volatile.Write(ref phase, 2);
+                await Task.Delay(120, ct);
+                return new HttpResponseMessage(HttpStatusCode.OK);
+            }
+        );
+
+        using var httpClient = new HttpClient(handler);
+        using var speedService = new SpeedBufferbloatService(
+            httpClient,
+            _ => Task.FromResult<double?>(Volatile.Read(ref phase) == 0 ? 15.0 : 380.0),
+            downloadBytes: 128 * 1024,
+            uploadBytes: 128 * 1024,
+            idleSampleCount: 2,
+            loadedProbeIntervalMs: 250
+        );
+
+        using var lanScanner = new LanScannerService();
+        using var vm = new NetworkPageViewModel(
+            new DoubleNatAnalyzer(),
+            new DnsBenchmarkService(),
+            new WifiDiagnosticsService(),
+            lanScanner,
+            speedService,
+            new StubSnackbarService(),
+            NullLogger<NetworkPageViewModel>.Instance
+        );
+
+        await RunInStaThreadAsync(() => vm.RunSpeedTestCommand.ExecuteAsync(null));
+
+        Assert.NotNull(vm.SpeedTestResult);
+        Assert.Equal(BufferbloatGrade.F, vm.SpeedTestResult.Grade);
+        Assert.True(vm.SpeedTestResult.UploadSaturationWarning);
+        Assert.Equal(InfoBarSeverity.Error, vm.SpeedSeverity);
+    }
+
     private static Task RunInStaThreadAsync(Func<Task> action)
     {
         var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);

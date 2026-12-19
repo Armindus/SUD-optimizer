@@ -20,6 +20,7 @@ public sealed partial class NetworkPageViewModel(
     ILogger<NetworkPageViewModel> logger
 ) : ViewModel, IDisposable
 {
+    private readonly Lock _ctsLock = new();
     private CancellationTokenSource? _scanCts;
     private CancellationTokenSource? _speedTestCts;
     private bool _disposed;
@@ -43,6 +44,11 @@ public sealed partial class NetworkPageViewModel(
     private bool _isApplyingChange;
 
     [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(CanRunActions))]
+    [NotifyPropertyChangedFor(nameof(CanApplyDns))]
+    [NotifyPropertyChangedFor(nameof(CanRevertDns))]
+    [NotifyPropertyChangedFor(nameof(CanToggleUsbSuspend))]
+    [NotifyPropertyChangedFor(nameof(CanToggleWifiPowerSaving))]
     [NotifyPropertyChangedFor(nameof(CanRunSpeedTest))]
     private bool _isRunningSpeedTest;
 
@@ -126,12 +132,12 @@ public sealed partial class NetworkPageViewModel(
     public ObservableCollection<RouteHop> RouteHops { get; } = [];
     public IReadOnlyList<DnsProviderPreset> DnsPresets => DnsBenchmarkService.DefaultPresets;
 
-    public bool CanRunActions => !IsScanning && !IsApplyingChange;
+    public bool CanRunActions => !IsScanning && !IsApplyingChange && !IsRunningSpeedTest;
     public bool CanApplyDns => HasActiveInterface && CanRunActions;
     public bool CanRevertDns => LastDnsUndoPlan is not null && CanRunActions;
     public bool CanToggleUsbSuspend => HasUsbSuspendInfo && CanRunActions;
     public bool CanToggleWifiPowerSaving => HasWifiPowerSavingInfo && CanRunActions;
-    public bool CanRunSpeedTest => !IsRunningSpeedTest && !IsApplyingChange;
+    public bool CanRunSpeedTest => !IsRunningSpeedTest && !IsScanning && !IsApplyingChange;
 
     protected override async Task InitializeOnceAsync()
     {
@@ -140,21 +146,35 @@ public sealed partial class NetworkPageViewModel(
 
     public override void OnNavigatedFrom()
     {
-        _scanCts?.Cancel();
-        _speedTestCts?.Cancel();
+        lock (_ctsLock)
+        {
+            if (!_disposed)
+            {
+                _scanCts?.Cancel();
+                _speedTestCts?.Cancel();
+            }
+        }
+
         base.OnNavigatedFrom();
     }
 
     [RelayCommand]
     private async Task RunFullScanAsync()
     {
-        if (IsScanning)
+        if (IsScanning || IsRunningSpeedTest)
             return;
 
-        _scanCts?.Cancel();
-        _scanCts?.Dispose();
-        _scanCts = new CancellationTokenSource();
-        var ct = _scanCts.Token;
+        CancellationToken ct;
+        lock (_ctsLock)
+        {
+            if (_disposed)
+                return;
+
+            _scanCts?.Cancel();
+            _scanCts?.Dispose();
+            _scanCts = new CancellationTokenSource();
+            ct = _scanCts.Token;
+        }
 
         IsScanning = true;
         StatusMessage = "A analisar Wi-Fi, rota do router (Duplo NAT), DNS e dispositivos na rede local...";
@@ -226,7 +246,7 @@ public sealed partial class NetworkPageViewModel(
     [RelayCommand]
     private async Task ApplyDnsPresetAsync(DnsProviderPreset? preset)
     {
-        if (preset is null || !HasActiveInterface || IsApplyingChange)
+        if (preset is null || !HasActiveInterface || IsApplyingChange || IsRunningSpeedTest || _disposed)
             return;
 
         IsApplyingChange = true;
@@ -269,7 +289,7 @@ public sealed partial class NetworkPageViewModel(
     [RelayCommand]
     private async Task RevertDnsAsync()
     {
-        if (LastDnsUndoPlan is null || IsApplyingChange)
+        if (LastDnsUndoPlan is null || IsApplyingChange || IsRunningSpeedTest || _disposed)
             return;
 
         IsApplyingChange = true;
@@ -310,7 +330,7 @@ public sealed partial class NetworkPageViewModel(
     [RelayCommand]
     private async Task ToggleUsbSelectiveSuspendAsync()
     {
-        if (!HasUsbSuspendInfo || IsApplyingChange)
+        if (!HasUsbSuspendInfo || IsApplyingChange || IsRunningSpeedTest || _disposed)
             return;
 
         IsApplyingChange = true;
@@ -368,7 +388,7 @@ public sealed partial class NetworkPageViewModel(
     [RelayCommand]
     private async Task ToggleWifiPowerSavingAsync()
     {
-        if (!HasWifiPowerSavingInfo || IsApplyingChange || _disposed)
+        if (!HasWifiPowerSavingInfo || IsApplyingChange || IsRunningSpeedTest || _disposed)
             return;
 
         IsApplyingChange = true;
@@ -430,18 +450,20 @@ public sealed partial class NetworkPageViewModel(
     [RelayCommand]
     private async Task RunSpeedTestAsync()
     {
-        if (IsRunningSpeedTest || IsApplyingChange || _disposed)
+        if (IsRunningSpeedTest || IsScanning || IsApplyingChange)
             return;
 
-        var nextCts = new CancellationTokenSource();
-        var oldCts = Interlocked.Exchange(ref _speedTestCts, nextCts);
-        if (oldCts is not null)
+        CancellationToken ct;
+        lock (_ctsLock)
         {
-            oldCts.Cancel();
-            oldCts.Dispose();
-        }
+            if (_disposed)
+                return;
 
-        var ct = nextCts.Token;
+            _speedTestCts?.Cancel();
+            _speedTestCts?.Dispose();
+            _speedTestCts = new CancellationTokenSource();
+            ct = _speedTestCts.Token;
+        }
         IsRunningSpeedTest = true;
         SpeedSeverity = InfoBarSeverity.Informational;
         SpeedSummaryHeadline = "A executar teste de velocidade e bufferbloat...";
@@ -478,7 +500,11 @@ public sealed partial class NetworkPageViewModel(
     [RelayCommand]
     private void CancelSpeedTest()
     {
-        _speedTestCts?.Cancel();
+        lock (_ctsLock)
+        {
+            if (!_disposed)
+                _speedTestCts?.Cancel();
+        }
     }
 
     private void ApplySpeedTestResult(SpeedBufferbloatResult result)
@@ -512,16 +538,15 @@ public sealed partial class NetworkPageViewModel(
             $"Ping Repouso: {idleText} (Jitter {jitterText}) • Sob Download: {dlPingText} • Sob Upload: {ulPingText}\n{result.SummaryNote}";
         SpeedTestProgressMessage = result.SummaryNote;
 
-        SpeedSeverity = result.UploadSaturationWarning
-            ? InfoBarSeverity.Warning
-            : result.Grade switch
-            {
-                BufferbloatGrade.APlus or BufferbloatGrade.A => InfoBarSeverity.Success,
-                BufferbloatGrade.B => InfoBarSeverity.Informational,
-                BufferbloatGrade.C => InfoBarSeverity.Warning,
-                BufferbloatGrade.D or BufferbloatGrade.F => InfoBarSeverity.Error,
-                _ => InfoBarSeverity.Informational,
-            };
+        SpeedSeverity = result.Grade switch
+        {
+            BufferbloatGrade.D or BufferbloatGrade.F => InfoBarSeverity.Error,
+            _ when result.UploadSaturationWarning => InfoBarSeverity.Warning,
+            BufferbloatGrade.APlus or BufferbloatGrade.A => InfoBarSeverity.Success,
+            BufferbloatGrade.B => InfoBarSeverity.Informational,
+            BufferbloatGrade.C => InfoBarSeverity.Warning,
+            _ => InfoBarSeverity.Informational,
+        };
     }
 
     private void ApplyWifiStatus(WifiStatus status)
@@ -604,13 +629,19 @@ public sealed partial class NetworkPageViewModel(
 
     public void Dispose()
     {
-        _disposed = true;
-        _scanCts?.Cancel();
-        _scanCts?.Dispose();
-        _scanCts = null;
+        lock (_ctsLock)
+        {
+            if (_disposed)
+                return;
 
-        _speedTestCts?.Cancel();
-        _speedTestCts?.Dispose();
-        _speedTestCts = null;
+            _disposed = true;
+            _scanCts?.Cancel();
+            _scanCts?.Dispose();
+            _scanCts = null;
+
+            _speedTestCts?.Cancel();
+            _speedTestCts?.Dispose();
+            _speedTestCts = null;
+        }
     }
 }

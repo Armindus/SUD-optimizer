@@ -355,11 +355,13 @@ public sealed class SpeedBufferbloatService : IDisposable
         CancellationToken cancellationToken
     )
     {
+        var delayMs = Math.Min(35, _loadedProbeIntervalMs);
         while (!cancellationToken.IsCancellationRequested)
         {
             try
             {
-                await Task.Delay(_loadedProbeIntervalMs, cancellationToken).ConfigureAwait(false);
+                await Task.Delay(delayMs, cancellationToken).ConfigureAwait(false);
+                delayMs = _loadedProbeIntervalMs;
                 var ms = await SafeProbeAsync(cancellationToken).ConfigureAwait(false);
                 if (ms.HasValue)
                     samples.Add(ms.Value);
@@ -389,6 +391,13 @@ public sealed class SpeedBufferbloatService : IDisposable
 
     private static string BuildSummaryNote(BufferbloatGrade grade, bool uploadSaturationWarning)
     {
+        if (grade is BufferbloatGrade.D or BufferbloatGrade.F)
+        {
+            return uploadSaturationWarning
+                ? "Bufferbloat severo com saturação de Upload: a ligação sofre atrasos fortes sob carga. Evite torrents/backups durante jogos, ative QoS/SQM no router ou use cabo Ethernet."
+                : "Bufferbloat severo: a ligação sofre atrasos fortes sob carga. Recomenda-se QoS/SQM no router ou cabo Ethernet.";
+        }
+
         if (uploadSaturationWarning)
         {
             return "Atenção ao Upload: velocidade de subida limitada ou picos de latência sob carga. Evite torrents, backups na cloud ou uploads durante jogos (ou ative QoS/SQM no router).";
@@ -404,8 +413,6 @@ public sealed class SpeedBufferbloatService : IDisposable
                 "Estabilidade moderada: aceitável para jogos, com ligeiro aumento de ping em downloads pesados.",
             BufferbloatGrade.C =>
                 "Bufferbloat elevado: downloads ou uploads pesados podem causar picos de latência em jogos.",
-            BufferbloatGrade.D or BufferbloatGrade.F =>
-                "Bufferbloat severo: a ligação sofre atrasos fortes sob carga. Recomenda-se QoS/SQM no router ou cabo Ethernet.",
             _ => "Teste concluído com dados parciais de latência.",
         };
     }
