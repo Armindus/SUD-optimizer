@@ -1,0 +1,192 @@
+<Page
+    x:Class="optimizerDuck.SudModules.Network.Views.NetworkPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    xmlns:views="clr-namespace:optimizerDuck.SudModules.Network.Views"
+    Title="Rede &amp; Router"
+    d:DataContext="{d:DesignInstance views:NetworkPage}"
+    d:DesignHeight="950"
+    d:DesignWidth="950"
+    ui:Design.Background="Black"
+    ui:Design.Foreground="White"
+    Style="{StaticResource PageRootStyle}"
+    mc:Ignorable="d">
+
+    <ScrollViewer>
+        <StackPanel Margin="0,0,0,24">
+            <!-- Header -->
+            <Grid Margin="0,0,0,16" ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0">
+                    <ui:TextBlock Style="{StaticResource PageTitleStyle}" Text="Rede, Wi-Fi &amp; Router" />
+                    <ui:TextBlock
+                        Style="{StaticResource PageDescriptionStyle}"
+                        Text="Diagnóstico real de Duplo NAT, benchmark e troca segura de DNS, estabilidade Wi-Fi/USB e scan da rede local." />
+                </StackPanel>
+                <ui:Button
+                    Grid.Column="1"
+                    VerticalAlignment="Center"
+                    Appearance="Primary"
+                    Command="{Binding ViewModel.RunFullScanCommand}"
+                    Content="Analisar Rede"
+                    Cursor="Hand"
+                    Icon="{ui:SymbolIcon ArrowClockwise24}"
+                    IsEnabled="{Binding ViewModel.CanRunActions}" />
+            </Grid>
+
+            <!-- Status Bar -->
+            <ui:InfoBar
+                Margin="0,0,0,16"
+                IsClosable="False"
+                IsOpen="True"
+                Message="{Binding ViewModel.StatusMessage}"
+                Severity="Informational"
+                Title="Estado" />
+
+            <!-- 1. Wi-Fi & USB Selective Suspend -->
+            <ui:TextBlock Style="{StaticResource SectionHeaderStyle}" Text="1. Ligação Wi-Fi &amp; Estabilidade USB" />
+            <ui:CardControl Margin="0,0,0,16" Icon="{ui:SymbolIcon Wifi124}">
+                <ui:CardControl.Header>
+                    <StackPanel>
+                        <ui:TextBlock
+                            FontTypography="BodyStrong"
+                            Text="{Binding ViewModel.WifiSummaryLine}"
+                            TextWrapping="Wrap" />
+                        <ui:TextBlock
+                            Margin="0,2,0,0"
+                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                            Text="{Binding ViewModel.WifiDetailsLine}"
+                            TextWrapping="Wrap" />
+                    </StackPanel>
+                </ui:CardControl.Header>
+
+                <StackPanel Orientation="Horizontal">
+                    <ui:TextBlock
+                        Margin="0,0,10,0"
+                        VerticalAlignment="Center"
+                        FontTypography="Caption"
+                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                        Text="Suspensão Seletiva USB" />
+                    <ui:ToggleSwitch
+                        Command="{Binding ViewModel.ToggleUsbSelectiveSuspendCommand}"
+                        Cursor="Hand"
+                        IsChecked="{Binding ViewModel.UsbSelectiveSuspendEnabled, Mode=OneWay}"
+                        IsEnabled="{Binding ViewModel.CanRunActions}"
+                        OffContent="Desativada (Ideal)"
+                        OnContent="Ativada" />
+                </StackPanel>
+            </ui:CardControl>
+
+            <!-- 2. Double NAT & Router -->
+            <ui:TextBlock Style="{StaticResource SectionHeaderStyle}" Text="2. Rota do Router &amp; Detetor de Duplo NAT" />
+            <ui:InfoBar
+                Margin="0,0,0,16"
+                IsClosable="False"
+                IsOpen="True"
+                Message="{Binding ViewModel.NatGuidance}"
+                Severity="{Binding ViewModel.NatSeverity}"
+                Title="{Binding ViewModel.NatHeadline}" />
+
+            <!-- 3. DNS Benchmark & Safe Switcher -->
+            <ui:TextBlock Style="{StaticResource SectionHeaderStyle}" Text="3. Benchmark &amp; Troca Segura de DNS" />
+            <ui:Card Margin="0,0,0,16" Padding="16">
+                <StackPanel>
+                    <Grid Margin="0,0,0,12" ColumnDefinitions="*,Auto">
+                        <StackPanel Grid.Column="0">
+                            <ui:TextBlock
+                                FontTypography="BodyStrong"
+                                Text="{Binding ViewModel.ActiveInterfaceAlias, StringFormat='Interface ativa: {0}'}" />
+                            <ui:TextBlock
+                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                Text="{Binding ViewModel.ActiveDnsSummary, StringFormat='DNS atual configurado: {0}'}" />
+                        </StackPanel>
+                        <ui:Button
+                            Grid.Column="1"
+                            Appearance="Secondary"
+                            Command="{Binding ViewModel.RevertDnsCommand}"
+                            Content="Reverter DNS Anterior"
+                            Cursor="Hand"
+                            Icon="{ui:SymbolIcon ArrowUndo24}"
+                            IsEnabled="{Binding ViewModel.CanRevertDns}" />
+                    </Grid>
+
+                    <!-- Benchmark Results -->
+                    <ItemsControl Margin="0,0,0,12" ItemsSource="{Binding ViewModel.DnsResults}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="0,4" ColumnDefinitions="160,140,120,*">
+                                    <ui:TextBlock Grid.Column="0" FontTypography="BodyStrong" Text="{Binding Label}" />
+                                    <ui:TextBlock
+                                        Grid.Column="1"
+                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                        Text="{Binding ServerIp}" />
+                                    <ui:TextBlock
+                                        Grid.Column="2"
+                                        Text="{Binding AverageMs, StringFormat='Média: {0:0.0} ms'}" />
+                                    <ui:TextBlock
+                                        Grid.Column="3"
+                                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                        Text="{Binding MaxMs, StringFormat='Pico: {0:0.0} ms'}" />
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+
+                    <!-- One-click DNS Presets -->
+                    <ItemsControl ItemsSource="{Binding ViewModel.DnsPresets}">
+                        <ItemsControl.ItemsPanel>
+                            <ItemsPanelTemplate>
+                                <WrapPanel Orientation="Horizontal" />
+                            </ItemsPanelTemplate>
+                        </ItemsControl.ItemsPanel>
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <ui:Button
+                                    Margin="0,0,8,8"
+                                    Appearance="Secondary"
+                                    Command="{Binding DataContext.ViewModel.ApplyDnsPresetCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                    CommandParameter="{Binding}"
+                                    Cursor="Hand"
+                                    IsEnabled="{Binding DataContext.ViewModel.CanRunActions, RelativeSource={RelativeSource AncestorType=Page}}">
+                                    <StackPanel Orientation="Horizontal">
+                                        <ui:TextBlock FontTypography="BodyStrong" Text="{Binding Name}" />
+                                        <ui:TextBlock
+                                            Margin="6,0,0,0"
+                                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                            Text="{Binding Primary, StringFormat='({0})'}" />
+                                    </StackPanel>
+                                </ui:Button>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </ui:Card>
+
+            <!-- 4. Local Network Devices -->
+            <ui:TextBlock Style="{StaticResource SectionHeaderStyle}" Text="4. Dispositivos na Rede Local (LAN)" />
+            <ui:Card Padding="16">
+                <ItemsControl ItemsSource="{Binding ViewModel.LanDevices}">
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate>
+                            <Grid Margin="0,4" ColumnDefinitions="140,170,*,80">
+                                <ui:TextBlock Grid.Column="0" FontTypography="BodyStrong" Text="{Binding IpAddress}" />
+                                <ui:TextBlock
+                                    Grid.Column="1"
+                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                    Text="{Binding MacAddress}" />
+                                <ui:TextBlock Grid.Column="2" Text="{Binding Vendor}" />
+                                <ui:TextBlock
+                                    Grid.Column="3"
+                                    HorizontalAlignment="Right"
+                                    Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                    Text="{Binding RttMs, StringFormat='{}{0} ms', TargetNullValue='—'}" />
+                            </Grid>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+            </ui:Card>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

@@ -11,6 +11,9 @@ using optimizerDuck.Services.Revert;
 using optimizerDuck.Services.System;
 using optimizerDuck.Services.System.Primitives;
 using optimizerDuck.Services.UI;
+using optimizerDuck.SudModules.Network.Services;
+using optimizerDuck.SudModules.Network.ViewModels;
+using optimizerDuck.SudModules.Network.Views;
 using optimizerDuck.UI.Pages;
 using optimizerDuck.UI.ViewModels;
 using optimizerDuck.UI.ViewModels.Dialogs;
@@ -74,6 +77,14 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<StartupManagerPage>();
         services.AddSingleton<ScheduledTasksViewModel>();
         services.AddSingleton<ScheduledTasksPage>();
+
+        // SUD Optimizer modular extensions (Phase 1: Network & Router)
+        services.AddSingleton<DoubleNatAnalyzer>();
+        services.AddSingleton<DnsBenchmarkService>();
+        services.AddSingleton<WifiDiagnosticsService>();
+        services.AddSingleton<LanScannerService>();
+        services.AddSingleton<NetworkPageViewModel>();
+        services.AddSingleton<NetworkPage>();
 
         services.AddTransient<LegalDialogViewModel>();
         services.AddTransient<optimizerDuck.UI.Dialogs.LegalDialog>();

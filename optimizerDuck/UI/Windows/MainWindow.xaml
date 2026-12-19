@@ -8,6 +8,7 @@
     xmlns:extensions="clr-namespace:optimizerDuck.Common.Extensions"
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:pages="clr-namespace:optimizerDuck.UI.Pages"
+    xmlns:sudNet="clr-namespace:optimizerDuck.SudModules.Network.Views"
     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
     xmlns:viewmodels="clr-namespace:optimizerDuck.UI.ViewModels.Windows"
     xmlns:windows="clr-namespace:optimizerDuck.UI.Windows"
@@ -85,6 +86,14 @@
                     Cursor="Hand"
                     Icon="{ui:SymbolIcon HardDrive20}"
                     TargetPageType="{x:Type pages:DiskCleanupPage}" />
+
+                <ui:NavigationViewItemSeparator Margin="0,2,0,2" />
+
+                <controls:FilledNavigationViewItem
+                    Content="Rede &amp; Router"
+                    Cursor="Hand"
+                    Icon="{ui:SymbolIcon Wifi124}"
+                    TargetPageType="{x:Type sudNet:NetworkPage}" />
             </ui:NavigationView.MenuItems>
 
             <ui:NavigationView.FooterMenuItems>
