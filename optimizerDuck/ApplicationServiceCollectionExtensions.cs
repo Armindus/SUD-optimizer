@@ -14,6 +14,9 @@ using optimizerDuck.Services.UI;
 using optimizerDuck.SudModules.Network.Services;
 using optimizerDuck.SudModules.Network.ViewModels;
 using optimizerDuck.SudModules.Network.Views;
+using optimizerDuck.SudModules.Nvidia.Services;
+using optimizerDuck.SudModules.Nvidia.ViewModels;
+using optimizerDuck.SudModules.Nvidia.Views;
 using optimizerDuck.UI.Pages;
 using optimizerDuck.UI.ViewModels;
 using optimizerDuck.UI.ViewModels.Dialogs;
@@ -85,6 +88,15 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<LanScannerService>();
         services.AddSingleton<NetworkPageViewModel>();
         services.AddSingleton<NetworkPage>();
+
+        // SUD Optimizer modular extensions (Phase 2: NVIDIA & GPU Pro)
+        services.AddSingleton<INvApiDrsClient, NvApiDrsNativeClient>();
+        services.AddSingleton<NvidiaTelemetryService>();
+        services.AddSingleton<NvidiaProfileService>();
+        services.AddSingleton<GsyncWizardService>();
+        services.AddSingleton<NvidiaShaderCacheService>();
+        services.AddSingleton<NvidiaPageViewModel>();
+        services.AddSingleton<NvidiaPage>();
 
         services.AddTransient<LegalDialogViewModel>();
         services.AddTransient<optimizerDuck.UI.Dialogs.LegalDialog>();

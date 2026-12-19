@@ -1,0 +1,344 @@
+<Page
+    x:Class="optimizerDuck.SudModules.Nvidia.Views.NvidiaPage"
+    xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+    xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+    xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+    xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
+    xmlns:views="clr-namespace:optimizerDuck.SudModules.Nvidia.Views"
+    Title="NVIDIA &amp; GPU Pro"
+    d:DataContext="{d:DesignInstance views:NvidiaPage}"
+    d:DesignHeight="980"
+    d:DesignWidth="950"
+    ui:Design.Background="Black"
+    ui:Design.Foreground="White"
+    Style="{StaticResource PageRootStyle}"
+    mc:Ignorable="d">
+
+    <Page.Resources>
+        <views:NvidiaBytesConverter x:Key="NvidiaBytesConverter" />
+        <views:NvidiaPowerModeConverter x:Key="NvidiaPowerModeConverter" />
+    </Page.Resources>
+
+    <ScrollViewer>
+        <StackPanel Margin="0,0,0,24">
+            <!--  Header  -->
+            <Grid Margin="0,0,0,16" ColumnDefinitions="*,Auto">
+                <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                    <ui:TextBlock Style="{StaticResource PageTitleStyle}" Text="NVIDIA &amp; GPU Pro" />
+                    <ui:TextBlock
+                        Style="{StaticResource PageDescriptionStyle}"
+                        Text="Telemetria em tempo real, assistente G-Sync / High-Hz, perfis de energia por jogo e limpeza segura de Shader Cache." />
+                </StackPanel>
+                <ui:Button
+                    Grid.Column="1"
+                    VerticalAlignment="Center"
+                    Appearance="Primary"
+                    Command="{Binding ViewModel.RefreshCommand}"
+                    Content="Atualizar"
+                    Cursor="Hand"
+                    Icon="{ui:SymbolIcon ArrowClockwise24}"
+                    IsEnabled="{Binding ViewModel.CanRunActions}" />
+            </Grid>
+
+            <!--  Status Bar  -->
+            <ui:InfoBar
+                Margin="0,0,0,16"
+                IsClosable="False"
+                IsOpen="True"
+                Message="{Binding ViewModel.StatusMessage}"
+                Severity="{Binding ViewModel.StatusSeverity}"
+                Title="Estado" />
+
+            <!--  1. Telemetry, ReBAR & HAGS  -->
+            <ui:TextBlock Style="{StaticResource SectionHeaderStyle}" Text="1. Telemetria da GPU, Resizable BAR &amp; HAGS" />
+            <ui:CardControl Margin="0,0,0,8" Icon="{ui:SymbolIcon DeveloperBoard24}">
+                <ui:CardControl.Header>
+                    <StackPanel Margin="0,0,12,0">
+                        <ui:TextBlock
+                            FontTypography="BodyStrong"
+                            Text="{Binding ViewModel.GpuHeaderLine}"
+                            TextWrapping="Wrap" />
+                        <ui:TextBlock
+                            Margin="0,4,0,0"
+                            Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                            Text="{Binding ViewModel.GpuMetricsLine}"
+                            TextWrapping="Wrap" />
+                        <ui:TextBlock
+                            Margin="0,4,0,0"
+                            Style="{StaticResource CaptionTextStyle}"
+                            Text="{Binding ViewModel.PcieHagsLine}" />
+                    </StackPanel>
+                </ui:CardControl.Header>
+
+                <Border
+                    VerticalAlignment="Center"
+                    Style="{StaticResource SubtlePillStyle}">
+                    <ui:TextBlock
+                        FontTypography="Caption"
+                        Text="{Binding ViewModel.ReBarBadgeText}" />
+                </Border>
+            </ui:CardControl>
+
+            <ui:InfoBar
+                Margin="0,0,0,16"
+                IsClosable="False"
+                IsOpen="True"
+                Message="{Binding ViewModel.MotherboardHint}"
+                Severity="Warning"
+                Title="Dica de Hardware / BIOS"
+                Visibility="{Binding ViewModel.HasMotherboardHint, Converter={StaticResource BooleanToVisibilityConverter}}" />
+
+            <!--  2. G-Sync / High-Hz Global Wizard  -->
+            <ui:TextBlock
+                Margin="0,8,0,5"
+                Style="{StaticResource SectionHeaderStyle}"
+                Text="2. Assistente G-Sync / High-Hz (Global)" />
+            <ui:Card Margin="0,0,0,16" Padding="16,14">
+                <StackPanel>
+                    <ui:TextBlock
+                        FontTypography="BodyStrong"
+                        Text="{Binding ViewModel.DisplayRefreshSummary}"
+                        TextWrapping="Wrap" />
+                    <ui:TextBlock
+                        Margin="0,4,0,0"
+                        Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                        Text="{Binding ViewModel.RecommendedMaxFps, StringFormat='Limite recomendado: {0} FPS (Hz - 4) · Fundo: 30 FPS · V-Sync: Ligado'}"
+                        TextWrapping="Wrap"
+                        Visibility="{Binding ViewModel.RecommendedMaxFps, Converter={StaticResource GreaterThanZeroToVisibilityConverter}}" />
+                    <ui:TextBlock
+                        Margin="0,4,0,0"
+                        Style="{StaticResource CaptionTextStyle}"
+                        Text="{Binding ViewModel.GsyncCurrentStatusLine}" />
+                    <ui:TextBlock
+                        Margin="0,4,0,0"
+                        Style="{StaticResource CaptionTextStyle}"
+                        Text="{Binding ViewModel.GsyncAdvisoryNote}"
+                        Visibility="{Binding ViewModel.HasGsyncAdvisory, Converter={StaticResource BooleanToVisibilityConverter}}" />
+
+                    <Border
+                        Height="1"
+                        Margin="0,12,0,12"
+                        Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
+
+                    <ui:TextBlock
+                        Margin="0,0,0,12"
+                        Style="{StaticResource CaptionTextStyle}"
+                        Text="O perfil global permanece em Normal para manter a GPU fria em repouso. O modo 'Preferir desempenho máximo' deve ser ativado apenas por jogo na secção seguinte." />
+
+                    <WrapPanel Orientation="Horizontal">
+                        <StackPanel
+                            Margin="0,0,16,8"
+                            VerticalAlignment="Center"
+                            Orientation="Horizontal">
+                            <ui:TextBlock
+                                Margin="0,0,8,0"
+                                VerticalAlignment="Center"
+                                FontTypography="Caption"
+                                Foreground="{DynamicResource TextFillColorSecondaryBrush}"
+                                Text="Shader Cache Global" />
+                            <ComboBox
+                                MinWidth="170"
+                                IsEnabled="{Binding ViewModel.CanApplyGsyncPreset}"
+                                SelectedIndex="{Binding ViewModel.SelectedShaderCachePresetIndex}">
+                                <ComboBoxItem Content="10 GB (Recomendado)" />
+                                <ComboBoxItem Content="Ilimitado" />
+                            </ComboBox>
+                        </StackPanel>
+
+                        <ui:Button
+                            Margin="0,0,8,8"
+                            Appearance="Primary"
+                            Command="{Binding ViewModel.ApplyGsyncPresetCommand}"
+                            Content="Aplicar Preset G-Sync"
+                            Cursor="Hand"
+                            Icon="{ui:SymbolIcon Tv24}"
+                            IsEnabled="{Binding ViewModel.CanApplyGsyncPreset}" />
+
+                        <ui:Button
+                            Margin="0,0,0,8"
+                            Appearance="Secondary"
+                            Command="{Binding ViewModel.RevertGsyncPresetCommand}"
+                            Content="Reverter Preset"
+                            Cursor="Hand"
+                            Icon="{ui:SymbolIcon ArrowUndo24}"
+                            IsEnabled="{Binding ViewModel.CanRevertGsyncPreset}" />
+                    </WrapPanel>
+                </StackPanel>
+            </ui:Card>
+
+            <!--  3. Per-Game Power Profiles (Anti-Meta)  -->
+            <ui:TextBlock Style="{StaticResource SectionHeaderStyle}" Text="3. Perfis de Energia por Jogo (Anti-Meta)" />
+            <ui:Card Margin="0,0,0,16" Padding="16,14">
+                <StackPanel>
+                    <Grid ColumnDefinitions="*,Auto">
+                        <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                            <ui:TextBlock
+                                FontTypography="BodyStrong"
+                                Text="{Binding ViewModel.GlobalPowerModeDisplay, StringFormat='Energia Global: {0}'}"
+                                TextWrapping="Wrap" />
+                            <ui:TextBlock
+                                Margin="0,4,0,0"
+                                Style="{StaticResource CaptionTextStyle}"
+                                Text="Aplique 'Preferir desempenho máximo' apenas aos executáveis selecionados. O desktop e aplicações em repouso mantêm-se em Normal." />
+                        </StackPanel>
+
+                        <ui:Button
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            Appearance="Secondary"
+                            Command="{Binding ViewModel.AddCustomGameExecutableCommand}"
+                            Content="Adicionar .exe"
+                            Cursor="Hand"
+                            Icon="{ui:SymbolIcon Folder24}"
+                            IsEnabled="{Binding ViewModel.CanManageGameProfiles}" />
+                    </Grid>
+
+                    <Border
+                        Height="1"
+                        Margin="0,12,0,12"
+                        Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
+
+                    <ui:TextBlock
+                        Style="{StaticResource CaptionTextStyle}"
+                        Text="Nenhum jogo suportado detetado automaticamente. Use 'Adicionar .exe' para criar um perfil individual."
+                        Visibility="{Binding ViewModel.GameProfiles.Count, Converter={StaticResource ZeroToVisibilityConverter}}" />
+
+                    <ItemsControl ItemsSource="{Binding ViewModel.GameProfiles}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="0,0,0,8" ColumnDefinitions="*,Auto,Auto">
+                                    <StackPanel Grid.Column="0" Margin="0,0,12,0" VerticalAlignment="Center">
+                                        <ui:TextBlock
+                                            FontTypography="BodyStrong"
+                                            Text="{Binding DisplayName}"
+                                            TextTrimming="CharacterEllipsis" />
+                                        <ui:TextBlock
+                                            Style="{StaticResource CaptionTextStyle}"
+                                            Text="{Binding ExecutableName}"
+                                            TextTrimming="CharacterEllipsis"
+                                            ToolTip="{Binding ExecutablePath}" />
+                                    </StackPanel>
+
+                                    <Border
+                                        Grid.Column="1"
+                                        Margin="0,0,12,0"
+                                        VerticalAlignment="Center"
+                                        Style="{StaticResource SubtlePillStyle}">
+                                        <ui:TextBlock
+                                            FontTypography="Caption"
+                                            Text="{Binding CurrentPowerMode, Converter={StaticResource NvidiaPowerModeConverter}}" />
+                                    </Border>
+
+                                    <StackPanel
+                                        Grid.Column="2"
+                                        VerticalAlignment="Center"
+                                        Orientation="Horizontal">
+                                        <ui:Button
+                                            Margin="0,0,8,0"
+                                            Appearance="Secondary"
+                                            Command="{Binding DataContext.ViewModel.ApplyGameMaxPerformanceCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                            CommandParameter="{Binding}"
+                                            Content="Desempenho Máximo"
+                                            Cursor="Hand"
+                                            IsEnabled="{Binding DataContext.ViewModel.CanManageGameProfiles, RelativeSource={RelativeSource AncestorType=Page}}" />
+
+                                        <ui:Button
+                                            Appearance="Secondary"
+                                            Command="{Binding DataContext.ViewModel.RevertGamePowerModeCommand, RelativeSource={RelativeSource AncestorType=Page}}"
+                                            CommandParameter="{Binding}"
+                                            Content="Reverter"
+                                            Cursor="Hand"
+                                            Icon="{ui:SymbolIcon ArrowUndo24}"
+                                            IsEnabled="{Binding DataContext.ViewModel.CanManageGameProfiles, RelativeSource={RelativeSource AncestorType=Page}}"
+                                            Visibility="{Binding HasUndoBaseline, Converter={StaticResource BooleanToVisibilityConverter}}" />
+                                    </StackPanel>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </ui:Card>
+
+            <!--  4. Shader Cache Cleanup  -->
+            <ui:TextBlock Style="{StaticResource SectionHeaderStyle}" Text="4. Limpeza Segura de Shader Cache" />
+            <ui:Card Padding="16,14">
+                <StackPanel>
+                    <Grid ColumnDefinitions="*,Auto">
+                        <StackPanel Grid.Column="0" Margin="0,0,12,0">
+                            <ui:TextBlock
+                                FontTypography="BodyStrong"
+                                Text="{Binding ViewModel.TotalShaderCacheDisplay}"
+                                TextWrapping="Wrap" />
+                            <ui:TextBlock
+                                Margin="0,4,0,0"
+                                Style="{StaticResource CaptionTextStyle}"
+                                Text="Remove apenas ficheiros antigos em DXCache, GLCache e D3DSCache. Ficheiros em uso são ignorados em segurança e recompilados quando necessário." />
+                        </StackPanel>
+
+                        <ui:Button
+                            Grid.Column="1"
+                            VerticalAlignment="Center"
+                            Appearance="Secondary"
+                            Command="{Binding ViewModel.CleanShaderCacheCommand}"
+                            Content="Limpar Shader Cache"
+                            Cursor="Hand"
+                            Icon="{ui:SymbolIcon Delete24}"
+                            IsEnabled="{Binding ViewModel.CanCleanShaderCache}" />
+                    </Grid>
+
+                    <Border
+                        Height="1"
+                        Margin="0,12,0,12"
+                        Background="{DynamicResource DividerStrokeColorDefaultBrush}" />
+
+                    <ItemsControl ItemsSource="{Binding ViewModel.ShaderCacheTargets}">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate>
+                                <Grid Margin="0,0,0,8" ColumnDefinitions="*,Auto,Auto">
+                                    <StackPanel Grid.Column="0" Margin="0,0,12,0" VerticalAlignment="Center">
+                                        <ui:TextBlock
+                                            FontTypography="BodyStrong"
+                                            Text="{Binding DisplayName}"
+                                            TextTrimming="CharacterEllipsis" />
+                                        <ui:TextBlock
+                                            Style="{StaticResource CaptionTextStyle}"
+                                            Text="{Binding Path}"
+                                            TextTrimming="CharacterEllipsis"
+                                            ToolTip="{Binding Path}" />
+                                    </StackPanel>
+
+                                    <ui:TextBlock
+                                        Grid.Column="1"
+                                        Margin="0,0,16,0"
+                                        VerticalAlignment="Center"
+                                        Style="{StaticResource CaptionTextStyle}"
+                                        Text="{Binding FileCount, StringFormat='{}{0} ficheiro(s)'}" />
+
+                                    <ui:TextBlock
+                                        Grid.Column="2"
+                                        MinWidth="84"
+                                        VerticalAlignment="Center"
+                                        HorizontalAlignment="Right"
+                                        FontTypography="BodyStrong">
+                                        <ui:TextBlock.Style>
+                                            <Style TargetType="ui:TextBlock">
+                                                <Setter Property="Text" Value="{Binding SizeBytes, Converter={StaticResource NvidiaBytesConverter}}" />
+                                                <Style.Triggers>
+                                                    <DataTrigger Binding="{Binding Exists}" Value="False">
+                                                        <Setter Property="Text" Value="Inexistente" />
+                                                        <Setter Property="Foreground" Value="{DynamicResource TextFillColorSecondaryBrush}" />
+                                                    </DataTrigger>
+                                                </Style.Triggers>
+                                            </Style>
+                                        </ui:TextBlock.Style>
+                                    </ui:TextBlock>
+                                </Grid>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </StackPanel>
+            </ui:Card>
+        </StackPanel>
+    </ScrollViewer>
+</Page>

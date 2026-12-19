@@ -9,6 +9,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:pages="clr-namespace:optimizerDuck.UI.Pages"
     xmlns:sudNet="clr-namespace:optimizerDuck.SudModules.Network.Views"
+    xmlns:sudNvidia="clr-namespace:optimizerDuck.SudModules.Nvidia.Views"
     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
     xmlns:viewmodels="clr-namespace:optimizerDuck.UI.ViewModels.Windows"
     xmlns:windows="clr-namespace:optimizerDuck.UI.Windows"
@@ -94,6 +95,12 @@
                     Cursor="Hand"
                     Icon="{ui:SymbolIcon Wifi124}"
                     TargetPageType="{x:Type sudNet:NetworkPage}" />
+
+                <controls:FilledNavigationViewItem
+                    Content="NVIDIA &amp; GPU Pro"
+                    Cursor="Hand"
+                    Icon="{ui:SymbolIcon DeveloperBoard24}"
+                    TargetPageType="{x:Type sudNvidia:NvidiaPage}" />
             </ui:NavigationView.MenuItems>
 
             <ui:NavigationView.FooterMenuItems>
