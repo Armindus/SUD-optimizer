@@ -122,26 +122,19 @@ public sealed class VisualAppShieldService
     }
 
     /// <summary>
+    ///     Returns <see langword="true"/> when the specified optimization ID is guarded by the
+    ///     visual app shield and requires live process/package checks before applying.
+    /// </summary>
+    public bool IsProtectedOptimization(string? optimizationId) =>
+        NormalizeProtectedId(optimizationId) is not null;
+
+    /// <summary>
     ///     Evaluates whether applying the given optimization should trigger a protective visual
     ///     app confirmation dialog.
     /// </summary>
     public VisualShieldAlert? EvaluateProtection(string? optimizationId)
     {
-        if (string.IsNullOrWhiteSpace(optimizationId))
-            return null;
-
-        string? normalizedId = null;
-        if (string.Equals(optimizationId, DisableVisualEffectsId, StringComparison.OrdinalIgnoreCase))
-            normalizedId = DisableVisualEffectsId;
-        else if (
-            string.Equals(
-                optimizationId,
-                DisableBackgroundAppsId,
-                StringComparison.OrdinalIgnoreCase
-            )
-        )
-            normalizedId = DisableBackgroundAppsId;
-
+        var normalizedId = NormalizeProtectedId(optimizationId);
         if (normalizedId is null)
             return null;
 
@@ -174,7 +167,27 @@ public sealed class VisualAppShieldService
             ? $"Detectamos os seguintes apps visuais neste PC: {appNames}. Desativar os efeitos visuais pode quebrar transparências, sombras ou animações desses aplicativos."
             : $"Detectamos os seguintes apps visuais neste PC: {appNames}. Desativar aplicativos em segundo plano pode impedir que eles continuem ativos ou iniciem corretamente.";
 
-        return new VisualShieldAlert(optimizationId, affectedApps, warningTitle, warningMessage);
+        return new VisualShieldAlert(optimizationId!, affectedApps, warningTitle, warningMessage);
+    }
+
+    private static string? NormalizeProtectedId(string? optimizationId)
+    {
+        if (string.IsNullOrWhiteSpace(optimizationId))
+            return null;
+
+        if (string.Equals(optimizationId, DisableVisualEffectsId, StringComparison.OrdinalIgnoreCase))
+            return DisableVisualEffectsId;
+
+        if (
+            string.Equals(
+                optimizationId,
+                DisableBackgroundAppsId,
+                StringComparison.OrdinalIgnoreCase
+            )
+        )
+            return DisableBackgroundAppsId;
+
+        return null;
     }
 
     private static IReadOnlyCollection<string> ReadRunningProcessNames()

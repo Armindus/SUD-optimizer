@@ -282,6 +282,67 @@ public sealed class DiagnosticsPageViewModelTests : IDisposable
     }
 
     [Fact]
+    public async Task OnNavigatedToAsync_WhenInitialAutoScanCancelled_ResetsStatusAndRetriesOnNextNavigation()
+    {
+        var callCount = 0;
+        var firstScanStarted = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+        var snackbar = new FakeSnackbarService();
+        var healthySnapshot = CreateHealthySnapshot(
+            new DateTimeOffset(2026, 12, 19, 14, 0, 0, TimeSpan.Zero)
+        );
+
+        using var vm = CreateViewModel(
+            snackbar,
+            new FakeNavigationService(),
+            scanProvider: async ct =>
+            {
+                var attempt = Interlocked.Increment(ref callCount);
+                if (attempt == 1)
+                {
+                    firstScanStarted.TrySetResult();
+                    await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+                }
+
+                return healthySnapshot;
+            }
+        );
+
+        var firstNavTask = vm.OnNavigatedToAsync();
+        await firstScanStarted.Task.WaitAsync(
+            TimeSpan.FromSeconds(5),
+            TestContext.Current.CancellationToken
+        );
+
+        vm.OnNavigatedFrom();
+        await firstNavTask.WaitAsync(
+            TimeSpan.FromSeconds(5),
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.False(vm.IsScanning);
+        Assert.False(vm.HasSession);
+        Assert.DoesNotContain("A analisar", vm.StatusMessage, StringComparison.OrdinalIgnoreCase);
+        Assert.Equal(InfoBarSeverity.Informational, vm.StatusSeverity);
+        Assert.Empty(snackbar.Shown);
+        Assert.Equal(1, callCount);
+
+        await vm.OnNavigatedToAsync()
+            .WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+        Assert.Equal(2, callCount);
+        Assert.False(vm.IsScanning);
+        Assert.True(vm.HasSession);
+        Assert.Equal(healthySnapshot.MachineName, vm.CurrentSession!.Before.MachineName);
+
+        // Navigating back again once a session exists must not re-run the initial auto-scan.
+        await vm.OnNavigatedToAsync()
+            .WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+        Assert.Equal(2, callCount);
+    }
+
+    [Fact]
     public async Task AddServiceGraph_RegistersDiagnosticsPageAndResolvesViewModelAndServices()
     {
         var configuration = new ConfigurationBuilder().Build();

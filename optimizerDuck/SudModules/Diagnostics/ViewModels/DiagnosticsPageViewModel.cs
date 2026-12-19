@@ -38,6 +38,7 @@ public sealed partial class DiagnosticsPageViewModel : ViewModel, IDisposable
 
     private readonly Lock _ctsLock = new();
     private CancellationTokenSource? _activeCts;
+    private bool _retryInitialScanOnNavigate;
     private bool _disposed;
 
     [ObservableProperty]
@@ -214,6 +215,25 @@ public sealed partial class DiagnosticsPageViewModel : ViewModel, IDisposable
         _openPathAction = openPathAction ?? OpenPathWithShell;
         _sessionStorePath = sessionStorePath;
         _cpuHogUndoStorePath = cpuHogUndoStorePath;
+    }
+
+    /// <inheritdoc />
+    public override async Task OnNavigatedToAsync()
+    {
+        var wasAlreadyInitialized = IsInitialized;
+        await base.OnNavigatedToAsync();
+
+        if (
+            wasAlreadyInitialized
+            && _retryInitialScanOnNavigate
+            && !HasSession
+            && CanRunActions
+            && !_disposed
+        )
+        {
+            _retryInitialScanOnNavigate = false;
+            await RunScanInternalAsync(resetSession: false, suppressCancellationStatus: true);
+        }
     }
 
     /// <inheritdoc />
@@ -560,6 +580,7 @@ public sealed partial class DiagnosticsPageViewModel : ViewModel, IDisposable
             return;
         }
 
+        _retryInitialScanOnNavigate = false;
         IsScanning = true;
         StatusSeverity = InfoBarSeverity.Informational;
         StatusMessage = resetSession
@@ -604,11 +625,15 @@ public sealed partial class DiagnosticsPageViewModel : ViewModel, IDisposable
         }
         catch (OperationCanceledException)
         {
-            if (!suppressCancellationStatus)
+            if (suppressCancellationStatus && !HasSession)
             {
-                StatusSeverity = InfoBarSeverity.Informational;
-                StatusMessage = "Diagnóstico cancelado.";
+                _retryInitialScanOnNavigate = true;
             }
+
+            StatusSeverity = InfoBarSeverity.Informational;
+            StatusMessage = suppressCancellationStatus
+                ? "Diagnóstico cancelado. Clique em 'Re-Scan / Medir Depois' para iniciar."
+                : "Diagnóstico cancelado.";
         }
         catch (Exception ex)
         {

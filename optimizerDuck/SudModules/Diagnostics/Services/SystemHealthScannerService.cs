@@ -388,7 +388,7 @@ public sealed class SystemHealthScannerService
         }
     }
 
-    private static (
+    internal static (
         double? SystemDriveFreePercent,
         double? LowestFixedDriveFreePercent,
         bool HasMechanicalHddWithLowSpace
@@ -400,7 +400,11 @@ public sealed class SystemHealthScannerService
 
         foreach (var volume in storage.Volumes)
         {
-            if (volume.IsRemovable || volume.TotalBytes <= 0)
+            if (
+                volume.IsRemovable
+                || volume.TotalBytes <= 0
+                || IsOpticalFileSystem(volume.FileSystem)
+            )
                 continue;
 
             var freePercent = Math.Round(volume.FreeBytes * 100.0 / volume.TotalBytes, 1);
@@ -421,6 +425,16 @@ public sealed class SystemHealthScannerService
         }
 
         return (systemFree, lowestFree, hasLowSpaceHdd);
+    }
+
+    private static bool IsOpticalFileSystem(string? fileSystem)
+    {
+        if (string.IsNullOrWhiteSpace(fileSystem))
+            return false;
+
+        var trimmed = fileSystem.Trim();
+        return string.Equals(trimmed, "CDFS", StringComparison.OrdinalIgnoreCase)
+            || string.Equals(trimmed, "UDF", StringComparison.OrdinalIgnoreCase);
     }
 
     private static string FormatOsDisplay(WindowsInfo windows)

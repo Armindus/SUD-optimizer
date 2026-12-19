@@ -607,6 +607,62 @@ public sealed class CpuHogRadarServiceTests : IDisposable
         );
     }
 
+    [Fact]
+    public async Task RevertAndScan_WhenUndoStoreContainsNullEntry_HandlesSafelyWithoutThrowing()
+    {
+        File.WriteAllText(
+            _undoStorePath,
+            """{"svc:ESRV_SVC_QUEENCREEK": null}""",
+            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)
+        );
+
+        var serviceState = (Exists: true, IsActive: true, StartupState: (string?)"Automatic");
+        var setterInvoked = false;
+        var service = CreateService(
+            readServiceState: name =>
+                name == "ESRV_SVC_QUEENCREEK" ? serviceState : (false, false, null),
+            setServiceState: (_, mode, _) =>
+            {
+                setterInvoked = true;
+                serviceState = (true, mode != "Disabled", mode);
+                return Task.FromResult<(bool, string?)>((true, null));
+            }
+        );
+
+        var scan = service.ScanCpuHogs(_undoStorePath);
+        var scannedItem = Assert.Single(scan);
+        Assert.False(scannedItem.HasUndoBaseline);
+
+        var revertResult = await service.RevertCpuHogAsync(
+            "svc:ESRV_SVC_QUEENCREEK",
+            _undoStorePath,
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.False(revertResult.Succeeded);
+        Assert.False(setterInvoked);
+        Assert.False(string.IsNullOrWhiteSpace(revertResult.ErrorMessage));
+        Assert.Contains(
+            "Não foi possível ler o arquivo de reversão",
+            revertResult.ErrorMessage,
+            StringComparison.OrdinalIgnoreCase
+        );
+        Assert.Empty(Directory.GetFiles(_tempDir, "*.corrupt-*.bak"));
+
+        // Mutation path backs up the corrupt file with null entry and persists the fresh baseline.
+        var disableResult = await service.DisableCpuHogAsync(
+            scannedItem,
+            _undoStorePath,
+            TestContext.Current.CancellationToken
+        );
+        Assert.True(disableResult.Succeeded);
+        Assert.Single(Directory.GetFiles(_tempDir, "*.corrupt-*.bak"));
+        var persisted = ReadUndoStore();
+        Assert.True(persisted.TryGetValue("svc:ESRV_SVC_QUEENCREEK", out var entry));
+        Assert.NotNull(entry);
+        Assert.Equal("Automatic", entry.PreviousState);
+    }
+
     private Dictionary<string, CpuHogUndoEntry> ReadUndoStore()
     {
         var json = File.ReadAllText(_undoStorePath, Encoding.UTF8);

@@ -386,7 +386,7 @@ public sealed partial class CpuHogRadarService
             );
         }
 
-        if (!entries.TryGetValue(itemId, out var entry))
+        if (!entries.TryGetValue(itemId, out var entry) || entry is null)
         {
             return new CpuHogActionResult(
                 false,
@@ -745,13 +745,30 @@ public sealed partial class CpuHogRadarService
 
         try
         {
-            var parsed = JsonSerializer.Deserialize<Dictionary<string, CpuHogUndoEntry>>(
+            var parsed = JsonSerializer.Deserialize<Dictionary<string, CpuHogUndoEntry?>>(
                 json,
                 _jsonOptions
             );
-            return parsed is null
-                ? CreateEmptyStore()
-                : new Dictionary<string, CpuHogUndoEntry>(parsed, StringComparer.OrdinalIgnoreCase);
+            if (parsed is null)
+                return CreateEmptyStore();
+
+            var result = CreateEmptyStore();
+            foreach (var (key, value) in parsed)
+            {
+                if (value is null)
+                {
+                    if (!allowCorruptAsEmpty)
+                        throw new JsonException(
+                            $"O arquivo de reversão contém entrada nula para '{key}'."
+                        );
+
+                    continue;
+                }
+
+                result[key] = value;
+            }
+
+            return result;
         }
         catch (JsonException) when (allowCorruptAsEmpty)
         {
@@ -770,15 +787,25 @@ public sealed partial class CpuHogRadarService
 
         try
         {
-            var parsed = JsonSerializer.Deserialize<Dictionary<string, CpuHogUndoEntry>>(
+            var parsed = JsonSerializer.Deserialize<Dictionary<string, CpuHogUndoEntry?>>(
                 json,
                 _jsonOptions
             );
             if (parsed is not null)
-                return new Dictionary<string, CpuHogUndoEntry>(
-                    parsed,
-                    StringComparer.OrdinalIgnoreCase
-                );
+            {
+                var result = CreateEmptyStore();
+                foreach (var (key, value) in parsed)
+                {
+                    if (value is null)
+                        throw new JsonException(
+                            $"O arquivo de reversão contém entrada nula para '{key}'."
+                        );
+
+                    result[key] = value;
+                }
+
+                return result;
+            }
         }
         catch (JsonException)
         {

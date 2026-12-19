@@ -135,9 +135,35 @@ public sealed class VisualAppShieldServiceTests
     }
 
     [Fact]
+    public void IsProtectedOptimization_MatchesOnlyConfiguredGuids()
+    {
+        var service = new VisualAppShieldService(
+            getRunningProcessNames: () => throw new InvalidOperationException("Should not probe"),
+            getInstalledDisplayNames: () => throw new InvalidOperationException("Should not probe")
+        );
+
+        Assert.True(
+            service.IsProtectedOptimization(VisualAppShieldService.DisableVisualEffectsId)
+        );
+        Assert.True(
+            service.IsProtectedOptimization(
+                VisualAppShieldService.DisableVisualEffectsId.ToLowerInvariant()
+            )
+        );
+        Assert.True(
+            service.IsProtectedOptimization(VisualAppShieldService.DisableBackgroundAppsId)
+        );
+        Assert.False(service.IsProtectedOptimization("CD436A05-51F1-46E9-B4DE-5262EE7F812A"));
+        Assert.False(service.IsProtectedOptimization(null));
+        Assert.False(service.IsProtectedOptimization(string.Empty));
+    }
+
+    [Fact]
     public Task ToggleOptimization_WhenVisualShieldDeclines_BlocksApplyAndDoesNotBlockRevert() =>
         RunInStaThreadAsync(async () =>
         {
+            var uiThreadId = Environment.CurrentManagedThreadId;
+            var shieldProbeThreadIds = new List<int>();
             var visualEffectsId = Guid.Parse(VisualAppShieldService.DisableVisualEffectsId);
             var optimization = new TrackingOptimization { Id = visualEffectsId };
             var category = new StubOptimizationCategory(optimization);
@@ -167,7 +193,11 @@ public sealed class VisualAppShieldServiceTests
                 WasRequestedRestorePoint = true,
             };
             var shield = new VisualAppShieldService(
-                getRunningProcessNames: () => ["TranslucentTB", "Rainmeter"],
+                getRunningProcessNames: () =>
+                {
+                    shieldProbeThreadIds.Add(Environment.CurrentManagedThreadId);
+                    return ["TranslucentTB", "Rainmeter"];
+                },
                 getInstalledDisplayNames: () => []
             );
             var vm = new OptimizationCategoryViewModel(
@@ -191,6 +221,8 @@ public sealed class VisualAppShieldServiceTests
 
             await vm.ToggleOptimizationCommand.ExecuteAsync(optimization);
 
+            Assert.NotEmpty(shieldProbeThreadIds);
+            Assert.All(shieldProbeThreadIds, id => Assert.NotEqual(uiThreadId, id));
             Assert.Equal(0, optimization.ApplyCalls);
             Assert.DoesNotContain(logger.Messages, m => m.Contains("START applying"));
             Assert.True(resetNotifications >= 1);

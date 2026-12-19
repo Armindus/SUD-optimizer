@@ -168,9 +168,12 @@ public partial class OptimizationCategoryViewModel : ViewModel
 
             if (!isReverting)
             {
-                var visualAlert = _visualAppShield?.EvaluateProtection(
-                    optimization.Id.ToString()
-                );
+                var optimizationId = optimization.Id.ToString();
+                var visualAlert =
+                    _visualAppShield is not null
+                    && _visualAppShield.IsProtectedOptimization(optimizationId)
+                        ? await Task.Run(() => _visualAppShield.EvaluateProtection(optimizationId))
+                        : null;
                 if (visualAlert is not null)
                 {
                     var confirmedVisual = await ShowVisualShieldConfirmationAsync(visualAlert);

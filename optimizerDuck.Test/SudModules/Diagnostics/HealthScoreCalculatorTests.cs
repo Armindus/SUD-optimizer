@@ -1,5 +1,6 @@
 using System.IO;
 using System.Text;
+using optimizerDuck.Services.System;
 using optimizerDuck.SudModules.Diagnostics.Models;
 using optimizerDuck.SudModules.Diagnostics.Services;
 using optimizerDuck.SudModules.Network.Models;
@@ -451,6 +452,75 @@ public sealed class HealthScoreCalculatorTests : IDisposable
         Assert.Equal(baselineSession.SessionId, reloadedAfterUnlock.SessionId);
         AssertSnapshotEqual(baseline, reloadedAfterUnlock.Before);
         Assert.Null(reloadedAfterUnlock.After);
+    }
+
+    [Fact]
+    public void AnalyzeStorage_IgnoresMountedOpticalIsoVolumes_AndProducesNoLowSpaceFinding()
+    {
+        var storage = new StorageInfo
+        {
+            Volumes =
+            [
+                new StorageVolume
+                {
+                    DriveLetter = "C:",
+                    IsSystemDrive = true,
+                    FileSystem = "NTFS",
+                    IsRemovable = false,
+                    TotalBytes = 1_000_000_000_000L,
+                    FreeBytes = 600_000_000_000L,
+                    MediaType = StorageMediaType.Nvme,
+                },
+                new StorageVolume
+                {
+                    DriveLetter = "D:",
+                    IsSystemDrive = false,
+                    FileSystem = "CDFS",
+                    IsRemovable = false,
+                    TotalBytes = 5_000_000_000L,
+                    FreeBytes = 0L,
+                    MediaType = StorageMediaType.Unknown,
+                },
+                new StorageVolume
+                {
+                    DriveLetter = "E:",
+                    IsSystemDrive = false,
+                    FileSystem = "UDF",
+                    IsRemovable = false,
+                    TotalBytes = 5_000_000_000L,
+                    FreeBytes = 0L,
+                    MediaType = StorageMediaType.Unknown,
+                },
+                new StorageVolume
+                {
+                    DriveLetter = "F:",
+                    IsSystemDrive = false,
+                    FileSystem = " cdfs ",
+                    IsRemovable = false,
+                    TotalBytes = 5_000_000_000L,
+                    FreeBytes = 0L,
+                    MediaType = StorageMediaType.Unknown,
+                },
+            ],
+        };
+
+        var (systemFree, lowestFree, hasLowSpaceHdd) =
+            SystemHealthScannerService.AnalyzeStorage(storage);
+
+        Assert.Equal(60.0, systemFree);
+        Assert.Equal(60.0, lowestFree);
+        Assert.False(hasLowSpaceHdd);
+
+        var snapshot = CreateHealthyNvidiaWifiSnapshot() with
+        {
+            SystemDriveFreePercent = systemFree,
+            LowestFixedDriveFreePercent = lowestFree,
+            HasMechanicalHddWithLowSpace = hasLowSpaceHdd,
+            ShaderCacheTotalBytes = 100_000_000L,
+        };
+        var evaluation = HealthScoreCalculator.Evaluate(snapshot);
+        Assert.DoesNotContain(evaluation.Findings, f => f.Pillar == HealthPillar.Storage);
+        Assert.Equal(15, evaluation.Pillars.Single(p => p.Pillar == HealthPillar.Storage).Score);
     }
 
     private static void AssertSnapshotEqual(
