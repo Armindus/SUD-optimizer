@@ -206,10 +206,12 @@ public sealed partial class GsyncWizardService
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
-            return (
-                false,
-                $"G-Sync settings were applied, but failed to persist undo baseline: {ex.Message}"
-            );
+            var rollback = RestoreBaselinesToDrs(baselines);
+            var errorMessage =
+                rollback.Errors.Count == 0
+                    ? $"Failed to persist G-Sync undo baseline ({ex.Message}); NVDRS settings were rolled back to their prior values."
+                    : $"Failed to persist G-Sync undo baseline ({ex.Message}), and NVDRS rollback failed ({string.Join(" ", rollback.Errors)}).";
+            return (false, errorMessage);
         }
 
         return (true, null);
@@ -234,16 +236,64 @@ public sealed partial class GsyncWizardService
             return (false, "No persisted G-Sync undo baseline was found.");
         }
 
+        var managedBaselines = new Dictionary<uint, NvDrsSettingBackup>();
+        foreach (var settingId in ManagedGlobalSettingIds)
+        {
+            if (undoState.GlobalSettings.TryGetValue(settingId, out var backup))
+            {
+                managedBaselines[settingId] = backup;
+            }
+        }
+
+        if (managedBaselines.Count == 0)
+        {
+            return (false, "No persisted G-Sync undo baseline was found.");
+        }
+
+        var outcome = RestoreBaselinesToDrs(managedBaselines);
+
+        var preferredPstateFailed =
+            managedBaselines.TryGetValue(NvApiDrsConstants.PreferredPstateId, out var pstateBackup)
+            && !(pstateBackup.Existed ? outcome.WriteSucceeded : outcome.RestoreSucceeded);
+
+        var anyGsyncKeyFailed = _gsyncSpecificSettingIds.Any(
+            id => managedBaselines.ContainsKey(id) && !outcome.SucceededKeys.Contains(id)
+        );
+
+        if (preferredPstateFailed && !anyGsyncKeyFailed)
+        {
+            // Keep G-Sync keys in the store so HasUndoBaseline stays true and a retry can
+            // complete the PreferredPstateId revert instead of stranding it.
+            outcome.SucceededKeys.RemoveAll(id => _gsyncSpecificSettingIds.Contains(id));
+        }
+
+        if (outcome.SucceededKeys.Count > 0)
+        {
+            try
+            {
+                NvidiaUndoStore.RemoveGlobalKeys(storePath, outcome.SucceededKeys);
+            }
+            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+            {
+                outcome.Errors.Add($"Failed to update undo store after revert: {ex.Message}");
+                return (false, string.Join(" ", outcome.Errors));
+            }
+        }
+
+        return outcome.Errors.Count == 0
+            ? (true, null)
+            : (false, string.Join(" ", outcome.Errors));
+    }
+
+    private DrsRestoreOutcome RestoreBaselinesToDrs(
+        IReadOnlyDictionary<uint, NvDrsSettingBackup> baselines
+    )
+    {
         var toWrite = new Dictionary<uint, uint>();
         var toRestoreDefault = new List<uint>();
 
-        foreach (var settingId in ManagedGlobalSettingIds)
+        foreach (var (settingId, backup) in baselines)
         {
-            if (!undoState.GlobalSettings.TryGetValue(settingId, out var backup))
-            {
-                continue;
-            }
-
             if (backup.Existed)
             {
                 toWrite[settingId] = backup.Value;
@@ -254,17 +304,15 @@ public sealed partial class GsyncWizardService
             }
         }
 
-        if (toWrite.Count == 0 && toRestoreDefault.Count == 0)
-        {
-            return (false, "No persisted G-Sync undo baseline was found.");
-        }
-
         var succeededKeys = new List<uint>();
         var errors = new List<string>();
+        var writeSucceeded = true;
+        var restoreSucceeded = true;
 
         if (toWrite.Count > 0)
         {
-            if (_drsClient.WriteGlobalDwordSettings(toWrite, out var writeError))
+            writeSucceeded = _drsClient.WriteGlobalDwordSettings(toWrite, out var writeError);
+            if (writeSucceeded)
             {
                 succeededKeys.AddRange(toWrite.Keys);
             }
@@ -276,7 +324,11 @@ public sealed partial class GsyncWizardService
 
         if (toRestoreDefault.Count > 0)
         {
-            if (_drsClient.RestoreGlobalSettingsDefault(toRestoreDefault, out var restoreError))
+            restoreSucceeded = _drsClient.RestoreGlobalSettingsDefault(
+                toRestoreDefault,
+                out var restoreError
+            );
+            if (restoreSucceeded)
             {
                 succeededKeys.AddRange(toRestoreDefault);
             }
@@ -288,21 +340,15 @@ public sealed partial class GsyncWizardService
             }
         }
 
-        if (succeededKeys.Count > 0)
-        {
-            try
-            {
-                NvidiaUndoStore.RemoveGlobalKeys(storePath, succeededKeys);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                errors.Add($"Failed to update undo store after revert: {ex.Message}");
-                return (false, string.Join(" ", errors));
-            }
-        }
-
-        return errors.Count == 0 ? (true, null) : (false, string.Join(" ", errors));
+        return new DrsRestoreOutcome(writeSucceeded, restoreSucceeded, succeededKeys, errors);
     }
+
+    private sealed record DrsRestoreOutcome(
+        bool WriteSucceeded,
+        bool RestoreSucceeded,
+        List<uint> SucceededKeys,
+        List<string> Errors
+    );
 
     private static int? ReadPositiveFps(NvDrsDwordReadResult readResult) =>
         readResult.Found && readResult.Value > 0 && readResult.Value <= int.MaxValue

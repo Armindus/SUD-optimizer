@@ -352,6 +352,48 @@ public class GsyncWizardServiceTests : IDisposable
     }
 
     [Fact]
+    public void RevertPreset_WhenOnlyPreferredPstateWriteFails_RetainsGsyncUndoSoRetryCompletes()
+    {
+        var undoPath = Path.Combine(_tempRoot, "undo.json");
+        var fakeClient = new FakeNvApiDrsClient();
+        // All 4 G-Sync-specific settings have no prior user override (Existed == false),
+        // while PreferredPstateId has an explicit user override (Existed == true).
+        fakeClient.SetGlobalSetting(
+            NvApiDrsConstants.PreferredPstateId,
+            new NvDrsDwordReadResult(
+                Found: true,
+                IsPredefined: false,
+                Value: NvApiDrsConstants.PreferredPstatePreferMax
+            )
+        );
+
+        var service = new GsyncWizardService(fakeClient);
+        var plan = GsyncWizardService.BuildPresetPlan(144)!;
+        Assert.True(service.ApplyPreset(plan, undoPath).Succeeded);
+
+        fakeClient.FailGlobalWrites = true;
+        var firstRevert = service.RevertPreset(undoPath);
+
+        Assert.False(firstRevert.Succeeded);
+        Assert.False(string.IsNullOrWhiteSpace(firstRevert.Error));
+
+        // HasUndoBaseline must stay true so PreferredPstateId is not stranded.
+        var statusAfterPartialRevert = service.ReadCurrentStatus(undoPath);
+        Assert.True(statusAfterPartialRevert.HasUndoBaseline);
+
+        fakeClient.FailGlobalWrites = false;
+        var retryRevert = service.RevertPreset(undoPath);
+
+        Assert.True(retryRevert.Succeeded, retryRevert.Error);
+        Assert.Equal(
+            new NvDrsDwordReadResult(true, false, NvApiDrsConstants.PreferredPstatePreferMax),
+            fakeClient.ReadGlobalDwordSetting(NvApiDrsConstants.PreferredPstateId)
+        );
+        Assert.False(service.ReadCurrentStatus(undoPath).HasUndoBaseline);
+        Assert.Empty(NvidiaUndoStore.Load(undoPath).GlobalSettings);
+    }
+
+    [Fact]
     public void GetPrimaryDisplayRefresh_UsesInjectedProbeAndHandlesNativeSessionGracefully()
     {
         var injectedService = new GsyncWizardService(
@@ -380,6 +422,27 @@ public class GsyncWizardServiceTests : IDisposable
         var undoPath = Path.Combine(_tempRoot, "locked-undo.json");
         File.WriteAllText(undoPath, "{}");
         var fakeClient = new FakeNvApiDrsClient();
+        fakeClient.SetGlobalSetting(
+            NvApiDrsConstants.VSyncModeId,
+            new NvDrsDwordReadResult(
+                Found: true,
+                IsPredefined: false,
+                Value: NvApiDrsConstants.VSyncUse3DApp
+            )
+        );
+        fakeClient.SetGlobalSetting(
+            NvApiDrsConstants.ShaderDiskCacheMaxSizeId,
+            new NvDrsDwordReadResult(Found: true, IsPredefined: false, Value: 4096u)
+        );
+        fakeClient.SetGlobalSetting(
+            NvApiDrsConstants.PreferredPstateId,
+            new NvDrsDwordReadResult(
+                Found: true,
+                IsPredefined: false,
+                Value: NvApiDrsConstants.PreferredPstatePreferMax
+            )
+        );
+
         var service = new GsyncWizardService(fakeClient);
         var plan = GsyncWizardService.BuildPresetPlan(144)!;
 
@@ -395,9 +458,54 @@ public class GsyncWizardServiceTests : IDisposable
             var applyResult = service.ApplyPreset(plan, undoPath);
             Assert.False(applyResult.Succeeded);
             Assert.False(string.IsNullOrWhiteSpace(applyResult.Error));
+
+            // NVDRS must be rolled back to pre-G-Sync state on persistence failure.
+            Assert.Equal(
+                new NvDrsDwordReadResult(true, false, NvApiDrsConstants.VSyncUse3DApp),
+                fakeClient.ReadGlobalDwordSetting(NvApiDrsConstants.VSyncModeId)
+            );
+            Assert.False(
+                fakeClient.ReadGlobalDwordSetting(NvApiDrsConstants.FrameRateLimiterV3Id).Found
+            );
+            Assert.False(
+                fakeClient.ReadGlobalDwordSetting(NvApiDrsConstants.BackgroundAppMaxFpsId).Found
+            );
+            Assert.Equal(
+                new NvDrsDwordReadResult(true, false, 4096u),
+                fakeClient.ReadGlobalDwordSetting(NvApiDrsConstants.ShaderDiskCacheMaxSizeId)
+            );
+            Assert.Equal(
+                new NvDrsDwordReadResult(true, false, NvApiDrsConstants.PreferredPstatePreferMax),
+                fakeClient.ReadGlobalDwordSetting(NvApiDrsConstants.PreferredPstateId)
+            );
         }
 
+        // Retrying after the lock clears must persist the true original pre-G-Sync baseline.
         Assert.True(service.ApplyPreset(plan, undoPath).Succeeded);
+        var savedBaseline = NvidiaUndoStore.Load(undoPath);
+        Assert.Equal(
+            new NvDrsSettingBackup(Existed: true, Value: NvApiDrsConstants.VSyncUse3DApp),
+            savedBaseline.GlobalSettings[NvApiDrsConstants.VSyncModeId]
+        );
+        Assert.Equal(
+            new NvDrsSettingBackup(Existed: false, Value: 0u),
+            savedBaseline.GlobalSettings[NvApiDrsConstants.FrameRateLimiterV3Id]
+        );
+        Assert.Equal(
+            new NvDrsSettingBackup(Existed: false, Value: 0u),
+            savedBaseline.GlobalSettings[NvApiDrsConstants.BackgroundAppMaxFpsId]
+        );
+        Assert.Equal(
+            new NvDrsSettingBackup(Existed: true, Value: 4096u),
+            savedBaseline.GlobalSettings[NvApiDrsConstants.ShaderDiskCacheMaxSizeId]
+        );
+        Assert.Equal(
+            new NvDrsSettingBackup(
+                Existed: true,
+                Value: NvApiDrsConstants.PreferredPstatePreferMax
+            ),
+            savedBaseline.GlobalSettings[NvApiDrsConstants.PreferredPstateId]
+        );
 
         using (
             var exclusiveLock = new FileStream(
