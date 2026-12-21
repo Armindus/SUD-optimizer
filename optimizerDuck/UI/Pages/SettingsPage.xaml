@@ -303,7 +303,7 @@
                                                 <ui:TextBlock FontTypography="BodyStrong" Text="{ext:Loc Dashboard.Actions.GitHub.Title}" />
                                                 <ui:TextBlock
                                                     Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                                    Text="{ext:Loc Dashboard.Actions.GitHub.Description}"
+                                                    Text="Explore o código-fonte, releases e contribua para o SUD Optimizer no GitHub."
                                                     TextWrapping="Wrap" />
                                             </StackPanel>
 
@@ -358,7 +358,7 @@
                                                 Text="{ext:Loc Settings.About.NeedHelp.Title}" />
                                             <ui:TextBlock
                                                 Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                                Text="{ext:Loc Settings.About.NeedHelp.Description}"
+                                                Text="Reporte problemas, sugestões ou tire dúvidas através das Issues do SUD Optimizer no GitHub."
                                                 TextWrapping="Wrap" />
                                         </StackPanel>
 
@@ -390,7 +390,7 @@
                                                 TextWrapping="Wrap" />
                                             <ui:TextBlock
                                                 Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                                Text="{ext:Loc Settings.About.Acknowledgements.Description}"
+                                                Text="O SUD Optimizer é construído sobre o projeto open-source optimizerDuck (itsfatduck) e outras bibliotecas de código aberto."
                                                 TextWrapping="Wrap" />
                                         </StackPanel>
 

@@ -161,18 +161,11 @@
                     VerticalAlignment="Center"
                     Orientation="Horizontal">
                     <ui:Button
-                        Margin="0,0,8,0"
                         Appearance="Transparent"
                         Command="{Binding OpenSupportLinkCommand}"
                         Cursor="Hand"
                         Icon="{ui:SymbolIcon Heart24}"
-                        ToolTip="{extensions:Loc TitleBar.Support}" />
-                    <ui:Button
-                        Appearance="Transparent"
-                        Command="{Binding OpenDiscordLinkCommand}"
-                        Cursor="Hand"
-                        Icon="{ui:SymbolIcon PeopleCommunity24}"
-                        ToolTip="{extensions:Loc TitleBar.Discord}" />
+                        ToolTip="Apoiar / SUDweb.pt" />
                 </StackPanel>
             </ui:TitleBar.TrailingContent>
         </ui:TitleBar>

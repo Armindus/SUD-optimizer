@@ -10,8 +10,8 @@ namespace optimizerDuck.Services.System;
 
 public class UpdaterService : IDisposable
 {
-    private const string Owner = "itsfatduck";
-    private const string Repo = "optimizerDuck";
+    private const string Owner = "Armindus";
+    private const string Repo = "SUD-optimizer";
 
     /// <summary>The URL to the latest release page on GitHub.</summary>
     public const string LatestReleaseUrl = $"https://github.com/{Owner}/{Repo}/releases/latest";
@@ -62,7 +62,10 @@ public class UpdaterService : IDisposable
     internal static GitHubAsset? FindExecutableAsset(GitHubRelease? release)
     {
         return release?.Assets.FirstOrDefault(asset =>
-            asset.Name.StartsWith("optimizerDuck", StringComparison.OrdinalIgnoreCase)
+            (
+                asset.Name.StartsWith("SUD-Optimizer", StringComparison.OrdinalIgnoreCase)
+                || asset.Name.StartsWith("optimizerDuck", StringComparison.OrdinalIgnoreCase)
+            )
             && asset.Name.EndsWith(".exe", StringComparison.OrdinalIgnoreCase)
         );
     }

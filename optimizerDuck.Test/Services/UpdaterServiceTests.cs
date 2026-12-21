@@ -55,6 +55,21 @@ public class UpdaterServiceTests
         Assert.Equal("optimizerDuck-v1.2.3-win.exe", asset!.Name);
     }
 
+    [Fact]
+    public void FindExecutableAsset_WithSudOptimizerExecutable_FindsIt()
+    {
+        var asset = UpdaterService.FindExecutableAsset(
+            Release("SUD-Optimizer-v2.30.0-win-x64.exe")
+        );
+
+        Assert.NotNull(asset);
+        Assert.Equal("SUD-Optimizer-v2.30.0-win-x64.exe", asset!.Name);
+        Assert.Equal(
+            "https://github.com/Armindus/SUD-optimizer/releases/latest",
+            UpdaterService.LatestReleaseUrl
+        );
+    }
+
     private static GitHubRelease Release(params string[] assetNames)
     {
         return new GitHubRelease

@@ -100,7 +100,7 @@
                     Icon="{ui:SymbolIcon DocumentText24,
                                          FontSize=18,
                                          Filled=True}"
-                    NavigateUri="https://github.com/itsfatduck/optimizerDuck/blob/master/TERMS.md" />
+                    NavigateUri="https://github.com/Armindus/SUD-optimizer/blob/master/TERMS.md" />
                 <ui:HyperlinkButton
                     Margin="0,0,8,0"
                     Content="{ext:Loc LegalDialog.Link.PrivacyPolicy}"
@@ -108,14 +108,14 @@
                     Icon="{ui:SymbolIcon ShieldLock24,
                                          FontSize=18,
                                          Filled=True}"
-                    NavigateUri="https://github.com/itsfatduck/optimizerDuck/blob/master/PRIVACY.md" />
+                    NavigateUri="https://github.com/Armindus/SUD-optimizer/blob/master/PRIVACY.md" />
                 <ui:HyperlinkButton
                     Content="{ext:Loc LegalDialog.Link.Disclaimer}"
                     FontWeight="SemiBold"
                     Icon="{ui:SymbolIcon Warning24,
                                          FontSize=18,
                                          Filled=True}"
-                    NavigateUri="https://github.com/itsfatduck/optimizerDuck/blob/master/DISCLAIMER.md" />
+                    NavigateUri="https://github.com/Armindus/SUD-optimizer/blob/master/DISCLAIMER.md" />
             </WrapPanel>
         </Border>
 
@@ -184,21 +184,19 @@
                         Margin="0,0,4,0"
                         Padding="12,10"
                         Command="{Binding OpenWebsiteCommand}"
-                        CommandParameter="Discord"
+                        CommandParameter="Support"
                         Cursor="Hand"
+                        Icon="{ui:SymbolIcon Globe24}"
                         IsChevronVisible="False">
-                        <ui:CardAction.Icon>
-                            <ui:ImageIcon Height="16" Source="pack://application:,,,/Resources/Images/DiscordLogo.png" />
-                        </ui:CardAction.Icon>
                         <StackPanel>
                             <ui:TextBlock
                                 FontTypography="Caption"
                                 FontWeight="SemiBold"
-                                Text="{ext:Loc LegalDialog.Extras.Discord.Title}" />
+                                Text="SUDweb.pt" />
                             <ui:TextBlock
                                 FontTypography="Caption"
                                 Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                Text="{ext:Loc LegalDialog.Extras.Discord.Description}"
+                                Text="Site oficial da SUDweb para downloads e informações."
                                 TextWrapping="Wrap" />
                         </StackPanel>
                     </ui:CardAction>

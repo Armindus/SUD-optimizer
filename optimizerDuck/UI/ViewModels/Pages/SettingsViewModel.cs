@@ -222,14 +222,11 @@ public partial class SettingsViewModel(
             switch (type)
             {
                 case "Documentation":
-                    logger.LogInformation(
-                        "Opening page: {Url}",
-                        Shared.WebsiteURL + "docs/guides/getting-started"
-                    );
+                    logger.LogInformation("Opening page: {Url}", Shared.WebsiteURL);
                     Process.Start(
                         new ProcessStartInfo
                         {
-                            FileName = Shared.WebsiteURL + "docs/guides/getting-started",
+                            FileName = Shared.WebsiteURL,
                             UseShellExecute = true,
                         }
                     );

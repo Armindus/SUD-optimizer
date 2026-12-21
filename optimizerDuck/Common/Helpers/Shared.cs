@@ -20,27 +20,27 @@ public static class Shared
                |_|
         """;
 
-    /// <summary>The invite link to the project's Discord server.</summary>
-    public const string DiscordInviteURL = "https://discord.gg/tDUBDCYw9Q";
+    /// <summary>The invite link to the project's Discord server (unused when no Discord server is active).</summary>
+    public const string DiscordInviteURL = "https://github.com/Armindus/SUD-optimizer/issues";
 
-    /// <summary>The project documentation site.</summary>
-    public const string WebsiteURL = "https://optimizerduck.app/";
+    /// <summary>The project documentation page on GitHub.</summary>
+    public const string WebsiteURL = "https://github.com/Armindus/SUD-optimizer#readme";
 
     /// <summary>The project's GitHub repository.</summary>
-    public const string GitHubRepoURL = "https://github.com/itsfatduck/optimizerDuck";
+    public const string GitHubRepoURL = "https://github.com/Armindus/SUD-optimizer";
 
-    /// <summary>The community page on the documentation site.</summary>
-    public const string CommunityURL = "https://optimizerduck.app/docs/community";
+    /// <summary>The support and issue tracker page on GitHub.</summary>
+    public const string CommunityURL = "https://github.com/Armindus/SUD-optimizer/issues";
 
-    /// <summary>The contribution guide on the documentation site.</summary>
-    public const string ContributeURL = "https://optimizerduck.app/docs/contribute/overview";
+    /// <summary>The official SUDweb project &amp; support website.</summary>
+    public const string ContributeURL = "https://sudweb.pt";
 
     /// <summary>The third-party notices file on GitHub.</summary>
     public const string AcknowledgementsURL =
-        "https://github.com/itsfatduck/optimizerDuck/blob/master/THIRD-PARTY-NOTICES.md";
+        "https://github.com/Armindus/SUD-optimizer/blob/master/THIRD-PARTY-NOTICES.md";
 
     /// <summary>The name given to the restore point created before an apply.</summary>
-    public const string RestorePointName = "optimizerDuck Restore Point";
+    public const string RestorePointName = "SUD Optimizer Restore Point";
 
     /// <summary>The GUID the bundled power plan is installed under.</summary>
     public const string PowerPlanGUID = "8ae61178-2c55-43f2-afb2-f83725823657";

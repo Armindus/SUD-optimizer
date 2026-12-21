@@ -19,6 +19,7 @@ public partial class DashboardViewModel : ViewModel
 {
     private readonly IContentDialogService _contentDialogService;
     private readonly ILogger<DashboardViewModel> _logger;
+    private readonly INavigationService? _navigationService;
     private readonly ISnackbarService _snackbarService;
     private readonly SystemInfoService _systemInfoService;
     private readonly UpdaterService _updaterService;
@@ -72,7 +73,8 @@ public partial class DashboardViewModel : ViewModel
         ISnackbarService snackbarService,
         ILogger<DashboardViewModel> logger,
         UpdaterService updaterService,
-        IContentDialogService contentDialogService
+        IContentDialogService contentDialogService,
+        INavigationService? navigationService = null
     )
     {
         _systemInfoService = systemInfoService;
@@ -80,6 +82,7 @@ public partial class DashboardViewModel : ViewModel
         _logger = logger;
         _updaterService = updaterService;
         _contentDialogService = contentDialogService;
+        _navigationService = navigationService;
 
         _updateTimer = new DispatcherTimer { Interval = TimeSpan.FromSeconds(2) };
         _updateTimer.Tick += OnUpdateTick;
@@ -212,6 +215,12 @@ public partial class DashboardViewModel : ViewModel
         {
             switch (action)
             {
+                case "Diagnostics":
+                    _navigationService?.Navigate(
+                        typeof(optimizerDuck.SudModules.Diagnostics.Views.DiagnosticsPage)
+                    );
+                    break;
+
                 case "Discord":
                     Process.Start(
                         new ProcessStartInfo

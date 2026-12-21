@@ -1,16 +1,20 @@
-<div align="center">
-  <img src="./.github/assets/optimizerDuck.png" alt="optimizerDuck Banner" title="optimizerDuck" width="600"/>
-</div>
+# Third-Party Software Notices — SUD Optimizer
 
-# Third-Party Software Notices
+**SUD Optimizer** ([Armindus/SUD-optimizer](https://github.com/Armindus/SUD-optimizer)) is a modular Windows optimization, diagnostics, network, and GPU suite developed by **SUDweb** ([sudweb.pt](https://sudweb.pt)) and licensed under the **GNU General Public License v3.0 (GPL-3.0)**.
 
-**optimizerDuck** is built upon the shoulders of the amazing open-source community. To deliver the best experience, I rely on several third-party libraries and resources. Please note that while these components are integrated into the software, they remain the property of their respective owners and are governed by their own specific licenses.
+## Upstream Foundation — [optimizerDuck](https://github.com/itsfatduck/optimizerDuck)
+
+SUD Optimizer is built upon the open-source foundation of **optimizerDuck** created by **fatDuck (`itsfatduck`)**, licensed under GNU GPL v3.0. All original upstream copyright notices, license terms, and third-party attributions are preserved below.
 
 > [!TIP]
-> **Help me stay transparent!**
-> If you notice a missing attribution or an incorrect license credit, please let me know. I'll fix it as soon as possible.
->
-> 📬 **Get in touch:** Open an [Issue](https://github.com/itsfatduck/optimizerDuck/issues) or reach me at: [itsfatduck@gmail.com](mailto:itsfatduck@gmail.com)
+> **Help keep attributions accurate!**
+> If you notice a missing attribution or an incorrect license credit, please open an [Issue](https://github.com/Armindus/SUD-optimizer/issues).
+
+---
+
+## Original Third-Party Notices
+
+**optimizerDuck** is built upon the shoulders of the amazing open-source community. To deliver the best experience, it relies on several third-party libraries and resources. Please note that while these components are integrated into the software, they remain the property of their respective owners and are governed by their own specific licenses.
 
 ---
 

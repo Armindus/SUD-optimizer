@@ -70,17 +70,20 @@
                 Padding="16,14"
                 VerticalAlignment="Stretch"
                 Command="{Binding ViewModel.OpenActionCommand}"
-                CommandParameter="Discord"
+                CommandParameter="Diagnostics"
                 Cursor="Hand">
                 <ui:CardAction.Icon>
-                    <ui:ImageIcon Height="25" Source="pack://application:,,,/Resources/Images/DiscordLogo.png" />
+                    <ui:SymbolIcon
+                        Filled="True"
+                        Foreground="{DynamicResource SystemFillColorAttentionBrush}"
+                        Symbol="ShieldCheckmark24" />
                 </ui:CardAction.Icon>
                 <StackPanel>
-                    <ui:TextBlock FontTypography="BodyStrong" Text="{ext:Loc Dashboard.Actions.Discord.Title}" />
+                    <ui:TextBlock FontTypography="BodyStrong" Text="Diagnóstico &amp; Score" />
                     <ui:TextBlock
                         FontTypography="Caption"
                         Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                        Text="{ext:Loc Dashboard.Actions.Discord.Description}"
+                        Text="Executa o scan automático do PC, mede o Score 0–100 e gera relatório Antes/Depois."
                         TextWrapping="Wrap" />
                 </StackPanel>
             </ui:CardAction>
@@ -100,7 +103,7 @@
                     <ui:TextBlock
                         FontTypography="Caption"
                         Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                        Text="{ext:Loc Dashboard.Actions.GitHub.Description}"
+                        Text="Explore o código-fonte, releases e contribua para o SUD Optimizer no GitHub."
                         TextWrapping="Wrap" />
                 </StackPanel>
             </ui:CardAction>
@@ -125,7 +128,7 @@
                     <ui:TextBlock
                         FontTypography="Caption"
                         Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                        Text="{ext:Loc Dashboard.Actions.SupportMe.Description}"
+                        Text="Visite sudweb.pt, partilhe com amigos ou dê uma estrela no GitHub para apoiar o projeto."
                         TextWrapping="Wrap" />
                 </StackPanel>
             </ui:CardAction>

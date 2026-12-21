@@ -4,15 +4,16 @@
 
 # SUD Optimizer
 
-**SUD Optimizer** é um fork modular open-source de otimização para Windows (desempenho, rede/router, GPU NVIDIA e diagnóstico técnico), construído pela **SUDweb** sobre a base excelente do [`itsfatduck/optimizerDuck`](https://github.com/itsfatduck/optimizerDuck) sob licença **GNU GPL v3.0**.
+**SUD Optimizer** ([Armindus/SUD-optimizer](https://github.com/Armindus/SUD-optimizer) · [sudweb.pt](https://sudweb.pt)) é um fork modular open-source de otimização para Windows (desempenho, rede/router, GPU NVIDIA, diagnóstico técnico e manutenção avançada), desenvolvido pela **SUDweb** sobre a base excelente do [`itsfatduck/optimizerDuck`](https://github.com/itsfatduck/optimizerDuck) sob licença **GNU GPL v3.0**.
 
 > [!NOTE]
-> **Créditos e Licença (GNU GPL v3.0):** Este projeto deriva diretamente do [`itsfatduck/optimizerDuck`](https://github.com/itsfatduck/optimizerDuck), mantendo todo o código e as extensões modulares em `optimizerDuck/SudModules/` sob licença [GNU GPL v3.0](./LICENSE).
+> **Créditos e Licença (GNU GPL v3.0):** Este projeto deriva diretamente do [`itsfatduck/optimizerDuck`](https://github.com/itsfatduck/optimizerDuck), mantendo todo o código e as extensões modulares em `optimizerDuck/SudModules/` sob licença [GNU GPL v3.0](./LICENSE) e atribuições completas em [THIRD-PARTY-NOTICES.md](./THIRD-PARTY-NOTICES.md).
 
 ### Extensões SUD Optimizer (Roadmap Modular)
-- **Fase 1 — Rede & Router:** Detetor de Duplo NAT / CGNAT, benchmark e troca segura de DNS (sem queda de ligação e reversível), raio-X Wi-Fi/USB (Suspensão Seletiva USB) e scan seguro da rede local (LAN).
-- **Fase 2 — NVIDIA & GPU Pro:** Raio-X Resizable BAR (`BAR1`), P-State, HAGS, perfis automáticos por jogo leve DX11 via NVDRS e assistente G-Sync.
-- **Fase 3 — Diagnóstico & Relatório Técnico:** Score 0–100, escudo protetor de apps visuais (`TranslucentTB`, `Rainmeter`, `TrafficMonitor`), radar de processos/serviços e exportação de relatório HTML Antes/Depois.
+- **Fase 1 — Rede & Router:** Detetor de Duplo NAT / CGNAT, benchmark e troca segura de DNS (sem queda de ligação e reversível), raio-X Wi-Fi/USB (Suspensão Seletiva USB), scan seguro da rede local (LAN) e Teste de Velocidade & Bufferbloat (grade A+ a F).
+- **Fase 2 — NVIDIA & GPU Pro:** Raio-X Resizable BAR (`BAR1`), P-State, HAGS, perfis automáticos por jogo leve DX11 via NVDRS, assistente G-Sync (`Hz - 4`) e limpeza segura de Shader Cache.
+- **Fase 3 — Diagnóstico & Relatório Técnico:** Auto-scan, Score 0–100 Antes/Depois por 5 pilares, escudo protetor de apps visuais (`TranslucentTB`, `Rainmeter`, `Wallpaper Engine`, `Lively`, `StartAllBack`), radar reversível de processos CPU/duplicados e exportação de relatório HTML/Markdown 100% offline com logótipo SUDweb.
+- **Fase 4 — Manutenção Pro, Energia & Winget:** Plano de energia *SUD Ultimate*, reparação oficial do Windows (`DISM`/`SFC`/Windows Update/Rede), Windows Update *Só Segurança* (com deteção Home vs Pro) e instalador/atualizador nativo `Winget`.
 
 ---
 
