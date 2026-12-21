@@ -29,3 +29,40 @@ public sealed record MaintenanceActionResult(
     string Message,
     bool RequiresRestart = false
 );
+
+/// <summary>Supported official Windows repair workflows executed by the repair toolbox.</summary>
+public enum WindowsRepairOperation
+{
+    /// <summary>Read-only DISM health check and scan without modifying system files.</summary>
+    CheckHealthReadOnly,
+
+    /// <summary>Runs DISM /RestoreHealth followed by SFC /scannow.</summary>
+    RestoreSystemImageAndSfc,
+
+    /// <summary>Stops Update services, renames cache folders reversibly, and restarts services.</summary>
+    ResetWindowsUpdate,
+
+    /// <summary>Flushes DNS and resets Winsock and TCP/IP stacks.</summary>
+    ResetNetworkStack,
+}
+
+/// <summary>Metadata describing a Windows repair operation presented to the user.</summary>
+public sealed record WindowsRepairToolInfo(
+    WindowsRepairOperation Operation,
+    string Title,
+    string Description,
+    string WarningSummary,
+    bool IsReadOnly,
+    bool RequiresRestart,
+    string EstimatedDuration
+);
+
+/// <summary>Final outcome and collected output lines for a Windows repair run.</summary>
+public sealed record WindowsRepairResult(
+    WindowsRepairOperation Operation,
+    bool Succeeded,
+    bool WasCancelled,
+    bool RequiresRestart,
+    string Summary,
+    IReadOnlyList<string> LogLines
+);
