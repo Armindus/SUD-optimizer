@@ -9,6 +9,7 @@
     xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
     xmlns:pages="clr-namespace:optimizerDuck.UI.Pages"
     xmlns:sudDiag="clr-namespace:optimizerDuck.SudModules.Diagnostics.Views"
+    xmlns:sudMaint="clr-namespace:optimizerDuck.SudModules.Maintenance.Views"
     xmlns:sudNet="clr-namespace:optimizerDuck.SudModules.Network.Views"
     xmlns:sudNvidia="clr-namespace:optimizerDuck.SudModules.Nvidia.Views"
     xmlns:ui="http://schemas.lepo.co/wpfui/2022/xaml"
@@ -108,6 +109,12 @@
                     Cursor="Hand"
                     Icon="{ui:SymbolIcon DeveloperBoard24}"
                     TargetPageType="{x:Type sudNvidia:NvidiaPage}" />
+
+                <controls:FilledNavigationViewItem
+                    Content="Manutenção &amp; Winget"
+                    Cursor="Hand"
+                    Icon="{ui:SymbolIcon Wrench24}"
+                    TargetPageType="{x:Type sudMaint:MaintenancePage}" />
             </ui:NavigationView.MenuItems>
 
             <ui:NavigationView.FooterMenuItems>

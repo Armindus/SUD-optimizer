@@ -14,6 +14,9 @@ using optimizerDuck.Services.UI;
 using optimizerDuck.SudModules.Diagnostics.Services;
 using optimizerDuck.SudModules.Diagnostics.ViewModels;
 using optimizerDuck.SudModules.Diagnostics.Views;
+using optimizerDuck.SudModules.Maintenance.Services;
+using optimizerDuck.SudModules.Maintenance.ViewModels;
+using optimizerDuck.SudModules.Maintenance.Views;
 using optimizerDuck.SudModules.Network.Services;
 using optimizerDuck.SudModules.Network.ViewModels;
 using optimizerDuck.SudModules.Network.Views;
@@ -109,6 +112,14 @@ public static class ApplicationServiceCollectionExtensions
         services.AddSingleton<DiagnosticReportExporter>();
         services.AddSingleton<DiagnosticsPageViewModel>();
         services.AddSingleton<DiagnosticsPage>();
+
+        // SUD Optimizer modular extensions (Phase 4: Maintenance, Power Plan & Winget)
+        services.AddSingleton<SudPowerPlanService>();
+        services.AddSingleton<WindowsRepairService>();
+        services.AddSingleton<WindowsUpdatePolicyService>();
+        services.AddSingleton<WingetCatalogService>();
+        services.AddSingleton<MaintenancePageViewModel>();
+        services.AddSingleton<MaintenancePage>();
 
         services.AddTransient<LegalDialogViewModel>();
         services.AddTransient<optimizerDuck.UI.Dialogs.LegalDialog>();
