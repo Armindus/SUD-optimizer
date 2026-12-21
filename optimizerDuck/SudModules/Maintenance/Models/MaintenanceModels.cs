@@ -109,3 +109,37 @@ public sealed record WindowsUpdatePolicyUndoState(
     DateTimeOffset AppliedAtUtc,
     IReadOnlyList<RegistryValueBackup> Backups
 );
+
+/// <summary>Curated application entry available for installation through Winget.</summary>
+public sealed record WingetCatalogApp(
+    string PackageId,
+    string DisplayName,
+    string Category,
+    string Description
+);
+
+/// <summary>Available package upgrade parsed from live Winget upgrade output.</summary>
+public sealed record WingetUpgradeItem(
+    string Name,
+    string PackageId,
+    string CurrentVersion,
+    string AvailableVersion,
+    string Source
+);
+
+/// <summary>Availability status and detected version of the local Winget CLI.</summary>
+public sealed record WingetAvailabilityStatus(
+    bool IsAvailable,
+    string? Version,
+    string Message
+);
+
+/// <summary>Final outcome and collected output lines for a Winget install or upgrade run.</summary>
+public sealed record WingetOperationResult(
+    string PackageId,
+    bool Succeeded,
+    bool WasCancelled,
+    int ExitCode,
+    string Summary,
+    IReadOnlyList<string> LogLines
+);
