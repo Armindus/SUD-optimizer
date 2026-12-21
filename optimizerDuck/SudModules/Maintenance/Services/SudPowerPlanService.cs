@@ -361,7 +361,7 @@ public sealed partial class SudPowerPlanService
 
             try
             {
-                PersistUndoFirstWriteWins(storePath, candidateUndo);
+                PersistUndoFirstWriteWins(storePath, candidateUndo, createdInThisCall);
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -697,13 +697,28 @@ public sealed partial class SudPowerPlanService
         }
     }
 
-    private static void PersistUndoFirstWriteWins(string storePath, SudPowerPlanUndoState candidate)
+    private static void PersistUndoFirstWriteWins(
+        string storePath,
+        SudPowerPlanUndoState candidate,
+        bool createdInThisCall
+    )
     {
         lock (_storeLock)
         {
             var existing = ReadUndoStateUnsafe(storePath);
             if (existing.Kind == UndoReadKind.Valid)
+            {
+                if (!createdInThisCall)
+                    return;
+
+                var updated = existing.State! with
+                {
+                    SudSchemeId = candidate.SudSchemeId,
+                    CreatedBySud = true,
+                };
+                WriteUndoUnsafe(storePath, updated);
                 return;
+            }
 
             if (existing.Kind == UndoReadKind.Unreadable)
                 throw new IOException(
@@ -805,25 +820,25 @@ public sealed partial class SudPowerPlanService
             );
         }
 
-        var (renameExitCode, renameOutput) = await RunPowerCfgAsync(
-                ["-changename", newSchemeId.Value.ToString("D"), name, description],
-                cancellationToken
-            )
-            .ConfigureAwait(false);
+        int renameExitCode;
+        string renameOutput;
+        try
+        {
+            (renameExitCode, renameOutput) = await RunPowerCfgAsync(
+                    ["-changename", newSchemeId.Value.ToString("D"), name, description],
+                    cancellationToken
+                )
+                .ConfigureAwait(false);
+        }
+        catch (OperationCanceledException)
+        {
+            await TryDeletePowerCfgSchemeAsync(newSchemeId.Value).ConfigureAwait(false);
+            throw;
+        }
+
         if (renameExitCode != 0)
         {
-            try
-            {
-                await RunPowerCfgAsync(
-                        ["-delete", newSchemeId.Value.ToString("D")],
-                        CancellationToken.None
-                    )
-                    .ConfigureAwait(false);
-            }
-            catch
-            {
-                // Best-effort cleanup of unnamed duplicate.
-            }
+            await TryDeletePowerCfgSchemeAsync(newSchemeId.Value).ConfigureAwait(false);
 
             var error = string.IsNullOrWhiteSpace(renameOutput)
                 ? $"powercfg.exe -changename falhou com código {renameExitCode}."
@@ -832,6 +847,19 @@ public sealed partial class SudPowerPlanService
         }
 
         return (true, newSchemeId.Value, null);
+    }
+
+    private static async Task TryDeletePowerCfgSchemeAsync(Guid schemeId)
+    {
+        try
+        {
+            await RunPowerCfgAsync(["-delete", schemeId.ToString("D")], CancellationToken.None)
+                .ConfigureAwait(false);
+        }
+        catch
+        {
+            // Best-effort cleanup of unnamed duplicate (bounded by PowerCfgTimeout).
+        }
     }
 
     private static async Task<(int ExitCode, string Output)> RunPowerCfgAsync(

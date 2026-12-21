@@ -195,6 +195,62 @@ public sealed class SudPowerPlanServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ApplySudUltimateAsync_WhenTrackedSudSchemeWasDeleted_CreatesNewSchemePreservesPreviousBaselineAndUpdatesUndo()
+    {
+        var env = new FakePowerEnvironment(isLaptop: false);
+        var originalPreviousId = Guid.Parse("11111111-2222-3333-4444-555555555555");
+        env.Schemes[originalPreviousId] = "Plano Original";
+        env.ActiveSchemeId = originalPreviousId;
+        var service = env.CreateService();
+
+        var firstResult = await service.ApplySudUltimateAsync(
+            _undoStorePath,
+            TestContext.Current.CancellationToken
+        );
+        Assert.True(firstResult.Succeeded, firstResult.Message);
+        var firstSudId = env.CreatedSchemeId!.Value;
+        var firstUndo = JsonSerializer.Deserialize<SudPowerPlanUndoState>(
+            File.ReadAllText(_undoStorePath, Encoding.UTF8),
+            JsonOptions
+        );
+        Assert.NotNull(firstUndo);
+
+        // Simulate user manually deleting the SUD scheme and switching to High Performance.
+        env.Schemes.Remove(firstSudId);
+        env.ActiveSchemeId = SudPowerPlanService.HighPerformanceGuid;
+
+        var secondResult = await service.ApplySudUltimateAsync(
+            _undoStorePath,
+            TestContext.Current.CancellationToken
+        );
+        Assert.True(secondResult.Succeeded, secondResult.Message);
+        var newSudId = env.CreatedSchemeId!.Value;
+        Assert.NotEqual(firstSudId, newSudId);
+        Assert.Equal(2, env.DuplicateAttempts.Count);
+        Assert.Equal(newSudId, env.ActiveSchemeId);
+
+        var updatedUndo = JsonSerializer.Deserialize<SudPowerPlanUndoState>(
+            File.ReadAllText(_undoStorePath, Encoding.UTF8),
+            JsonOptions
+        );
+        Assert.NotNull(updatedUndo);
+        Assert.Equal(originalPreviousId, updatedUndo.PreviousActiveSchemeId);
+        Assert.Equal(firstUndo.AppliedAtUtc, updatedUndo.AppliedAtUtc);
+        Assert.Equal(newSudId, updatedUndo.SudSchemeId);
+        Assert.True(updatedUndo.CreatedBySud);
+
+        var revertResult = await service.RevertSudUltimateAsync(
+            _undoStorePath,
+            TestContext.Current.CancellationToken
+        );
+        Assert.True(revertResult.Succeeded, revertResult.Message);
+        Assert.Equal(originalPreviousId, env.ActiveSchemeId);
+        Assert.False(env.Schemes.ContainsKey(newSudId));
+        Assert.Equal([newSudId], env.DeletedSchemes);
+        Assert.False(File.Exists(_undoStorePath));
+    }
+
+    [Fact]
     public async Task RevertSudUltimateAsync_RestoresPreviousSchemeDeletesCreatedSudSchemeAndClearsUndo()
     {
         var env = new FakePowerEnvironment(isLaptop: false);
@@ -353,7 +409,7 @@ public sealed class SudPowerPlanServiceTests : IDisposable
                     var key = (schemeId, subgroupId, settingId);
                     var current = _settings.TryGetValue(key, out var existing)
                         ? existing
-                        : (0u, 0u);
+                        : (99u, 99u);
                     _settings[key] = (acValue ?? current.Item1, dcValue ?? current.Item2);
                     return OpResult.Success();
                 },
