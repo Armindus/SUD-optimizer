@@ -30,6 +30,33 @@ Most Windows "tweakers" rely on opaque scripts, placebo registry edits, or destr
 
 ---
 
+## Screenshots
+
+<table>
+  <tr>
+    <td align="center" width="50%">
+      <img src="./.github/assets/screenshots/01-dashboard.png" alt="SUD Optimizer Dashboard" /><br />
+      <sub><b>Dashboard &amp; Hardware Overview</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="./.github/assets/screenshots/02-diagnostics.png" alt="Diagnostics &amp; Before/After Health Score" /><br />
+      <sub><b>Diagnostics, 0–100 Health Score &amp; Before/After Deltas</b></sub>
+    </td>
+  </tr>
+  <tr>
+    <td align="center" width="50%">
+      <img src="./.github/assets/screenshots/03-nvidia.png" alt="NVIDIA &amp; GPU Pro" /><br />
+      <sub><b>NVIDIA &amp; GPU Pro — Telemetry, G-Sync &amp; Per-Game Profiles</b></sub>
+    </td>
+    <td align="center" width="50%">
+      <img src="./.github/assets/screenshots/04-network.png" alt="Network, Wi-Fi &amp; Router Diagnostics" /><br />
+      <sub><b>Network &amp; Router — Double NAT, Wi-Fi USB &amp; DNS Benchmark</b></sub>
+    </td>
+  </tr>
+</table>
+
+---
+
 ## Key Features
 
 ### 1. Diagnostics, 0–100 Health Score & Offline Client Reports (`Diagnóstico & Relatório`)
