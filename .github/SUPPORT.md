@@ -1,29 +1,19 @@
-# Support
+# Support — SUD Optimizer
 
-If you need help, please use one of the following channels:
-
-## Quick Questions & Discussions
-Join our Discord:
-https://discord.gg/tDUBDCYw9Q
+If you need help with **SUD Optimizer**, please use one of the following channels:
 
 ## Bug Reports
-Open a GitHub issue:
-https://github.com/itsfatduck/optimizerDuck/issues
+Open a GitHub issue with your Windows version and steps to reproduce:
+https://github.com/Armindus/SUD-optimizer/issues
 
-## Feature Requests
-Create a discussion or issue with detailed context:
-https://github.com/itsfatduck/optimizerDuck/issues
+## Feature Requests & Suggestions
+Share ideas or improvement proposals via GitHub Issues:
+https://github.com/Armindus/SUD-optimizer/issues
 
-## Translations
-Create a discussion or issue with detailed context:
-https://github.com/itsfatduck/optimizerDuck/issues
+## Official Website & Downloads
+Visit the SUDweb website for official downloads, updates, and project information:
+https://sudweb.pt
 
-## Donations
-
-Even small contributions make a big difference.
-
-[![ko-fi](https://ko-fi.com/img/githubbutton_sm.svg)](https://ko-fi.com/itsfatduck)
-
-Please do not use issues for general support questions.
-Learn more about how to support optimizerDuck at:
-https://optimizerduck.app/docs/contribute/overview
+## Documentation
+See the main project README for features, reversibility paths, and build instructions:
+https://github.com/Armindus/SUD-optimizer#readme

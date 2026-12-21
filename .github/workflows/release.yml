@@ -9,11 +9,6 @@ on:
         description: Release tag to attach the asset to. Empty = latest release.
         required: false
         type: string
-      skip_notify:
-        description: Skip the Discord webhook notification (use for rebuilds).
-        required: false
-        default: false
-        type: boolean
 
 env:
   FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
@@ -71,8 +66,8 @@ jobs:
       - name: Rename output files
         run: |
           $version = "${{ steps.get_version.outputs.version }}"
-          Move-Item -Path "optimizerDuck/bin/Release/Single/net10.0/publish/win-x64/optimizerDuck.exe" -Destination "optimizerDuck-Windows-x64-$version.exe"
-          Move-Item -Path "optimizerDuck/bin/Release/Single/net10.0/publish/win-arm64/optimizerDuck.exe" -Destination "optimizerDuck-Windows-arm64-$version.exe"
+          Move-Item -Path "optimizerDuck/bin/Release/Single/net10.0/publish/win-x64/optimizerDuck.exe" -Destination "SUD-Optimizer-v$version-win-x64.exe" -Force
+          Move-Item -Path "optimizerDuck/bin/Release/Single/net10.0/publish/win-arm64/optimizerDuck.exe" -Destination "SUD-Optimizer-v$version-win-arm64.exe" -Force
         shell: pwsh
 
       - name: Upload Release Asset
@@ -80,31 +75,30 @@ jobs:
         with:
           tag_name: ${{ steps.get_version.outputs.tag }}
           files: |
-            ./optimizerDuck-Windows-x64-${{ steps.get_version.outputs.version }}.exe
-            ./optimizerDuck-Windows-arm64-${{ steps.get_version.outputs.version }}.exe
+            ./SUD-Optimizer-v${{ steps.get_version.outputs.version }}-win-x64.exe
+            ./SUD-Optimizer-v${{ steps.get_version.outputs.version }}-win-arm64.exe
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
 
       - name: Wait for asset to be ready
         id: verify_asset
         env:
-            GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         shell: pwsh
         run: |
           $tag = "${{ steps.get_version.outputs.tag }}"
-          $owner = "${{ github.repository_owner }}"
-          $repo = "optimizerDuck"
+          $repoFull = "${{ github.repository }}"
           $targetAssets = @(
-            "optimizerDuck-Windows-x64-${{ steps.get_version.outputs.version }}.exe",
-            "optimizerDuck-Windows-arm64-${{ steps.get_version.outputs.version }}.exe"
+            "SUD-Optimizer-v${{ steps.get_version.outputs.version }}-win-x64.exe",
+            "SUD-Optimizer-v${{ steps.get_version.outputs.version }}-win-arm64.exe"
           )
 
-          $maxRetries = 60
+          $maxRetries = 30
           $retryDelay = 2
 
           for ($i = 0; $i -lt $maxRetries; $i++) {
             try {
-              $response = Invoke-RestMethod -Uri "https://api.github.com/repos/$owner/$repo/releases/tags/$tag" `
+              $response = Invoke-RestMethod -Uri "https://api.github.com/repos/$repoFull/releases/tags/$tag" `
                 -Headers @{
                   "Authorization" = "Bearer $env:GITHUB_TOKEN"
                   "Accept"        = "application/vnd.github+json"
@@ -130,27 +124,3 @@ jobs:
 
           Write-Host "::error::Asset verification failed after $maxRetries attempts"
           exit 1
-
-      - name: Send webhook notify
-        if: steps.verify_asset.outputs.verified == 'true' && inputs.skip_notify != true
-        shell: pwsh
-        run: |
-          $webhookUrl = "https://api.botghost.com/webhook/1124234779194298438/${{ secrets.BOTGHOST_WEBHOOK_RELEASE_EVENT_ID }}"
-          $body = @{
-            variables = @(
-              @{ name = "Release Tag";    variable = "{release_tag}";   value = "${{ steps.get_version.outputs.tag }}" }
-              @{ name = "Release Owner";  variable = "{release_owner}"; value = "${{ github.repository_owner }}" }
-              @{ name = "Release Repo";   variable = "{release_repo}";  value = "optimizerDuck" }
-            )
-          } | ConvertTo-Json
-
-          Write-Host "Sending webhook to BotGhost..."
-          Invoke-RestMethod -Uri $webhookUrl `
-            -Method POST `
-            -Headers @{
-              "Authorization" = "${{ secrets.BOTGHOST_WEBHOOK_API_KEY }}"
-              "Content-Type"  = "application/json"
-            } `
-            -Body $body
-
-          Write-Host "::notice::Webhook sent successfully!"
