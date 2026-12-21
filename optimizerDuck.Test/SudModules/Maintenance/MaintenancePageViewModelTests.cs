@@ -812,14 +812,13 @@ public sealed class MaintenancePageViewModelTests : IDisposable
 
     private static Task RunInStaThreadAsync(Func<Task> action)
     {
-        var tcs = new TaskCompletionSource();
+        var tcs = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         var thread = new Thread(() =>
         {
             var dispatcher = Dispatcher.CurrentDispatcher;
             SynchronizationContext.SetSynchronizationContext(
                 new DispatcherSynchronizationContext(dispatcher)
             );
-            var frame = new DispatcherFrame();
 
             dispatcher.InvokeAsync(async () =>
             {
@@ -834,11 +833,11 @@ public sealed class MaintenancePageViewModelTests : IDisposable
                 }
                 finally
                 {
-                    frame.Continue = false;
+                    dispatcher.BeginInvokeShutdown(DispatcherPriority.Background);
                 }
             });
 
-            Dispatcher.PushFrame(frame);
+            Dispatcher.Run();
         });
 
         thread.IsBackground = true;
