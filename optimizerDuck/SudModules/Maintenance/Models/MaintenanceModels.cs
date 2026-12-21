@@ -1,3 +1,5 @@
+using optimizerDuck.Services.System;
+
 namespace optimizerDuck.SudModules.Maintenance.Models;
 
 /// <summary>Live status of the SUD Ultimate power plan and its persisted undo baseline.</summary>
@@ -65,4 +67,45 @@ public sealed record WindowsRepairResult(
     bool RequiresRestart,
     string Summary,
     IReadOnlyList<string> LogLines
+);
+
+/// <summary>Observed state of the Windows Update security-only deferral policy.</summary>
+public enum WindowsUpdatePolicyState
+{
+    /// <summary>None of the managed policy values are present in the Registry.</summary>
+    Off,
+
+    /// <summary>At least one managed value exists, but not all 5 match the exact targets.</summary>
+    Partial,
+
+    /// <summary>All 5 managed policy values exist and match their exact target DWORD values.</summary>
+    Active,
+}
+
+/// <summary>Live status of Windows Edition eligibility, policy values, and undo availability.</summary>
+public sealed record WindowsUpdatePolicyStatus(
+    WindowsEdition Edition,
+    string EditionDisplay,
+    bool IsEditionSupported,
+    string EditionSupportMessage,
+    WindowsUpdatePolicyState State,
+    bool HasUndoBaseline,
+    int? DeferFeatureUpdatesDays,
+    int? DeferQualityUpdatesDays,
+    bool? NoAutoRebootWithLoggedOnUsers
+);
+
+/// <summary>Serialized snapshot of a single Registry value prior to modification.</summary>
+public sealed record RegistryValueBackup(
+    string RelativeSubKey,
+    string ValueName,
+    bool Existed,
+    string? ValueKind,
+    string? SerializedValue
+);
+
+/// <summary>Persisted first-write-wins undo state for Windows Update policy changes.</summary>
+public sealed record WindowsUpdatePolicyUndoState(
+    DateTimeOffset AppliedAtUtc,
+    IReadOnlyList<RegistryValueBackup> Backups
 );
