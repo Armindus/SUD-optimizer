@@ -47,7 +47,9 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
     private readonly Queue<string> _liveLogLines = new();
 
     private CancellationTokenSource? _activeCts;
+    private bool _ctsOwnedByOperation;
     private bool _isActiveOperationReadOnly;
+    private bool _isLogFlushPending;
     private bool _retryInitialRefreshOnNavigate;
     private bool _disposed;
 
@@ -323,6 +325,7 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
             return;
         }
 
+        var token = operation.Token;
         IsBusy = true;
         StatusSeverity = InfoBarSeverity.Informational;
         StatusMessage = "A criar e ativar o plano de energia SUD Ultimate...";
@@ -330,12 +333,8 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
         try
         {
             var result = await Task.Run(
-                () =>
-                    _powerPlanService.ApplySudUltimateAsync(
-                        _powerPlanUndoStorePath,
-                        operation.Token
-                    ),
-                operation.Token
+                () => _powerPlanService.ApplySudUltimateAsync(_powerPlanUndoStorePath, token),
+                token
             );
 
             await RefreshPowerPlanOnlyAsync();
@@ -404,6 +403,7 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
             return;
         }
 
+        var token = operation.Token;
         IsBusy = true;
         StatusSeverity = InfoBarSeverity.Informational;
         StatusMessage = "A restaurar o plano de energia anterior...";
@@ -411,12 +411,8 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
         try
         {
             var result = await Task.Run(
-                () =>
-                    _powerPlanService.RevertSudUltimateAsync(
-                        _powerPlanUndoStorePath,
-                        operation.Token
-                    ),
-                operation.Token
+                () => _powerPlanService.RevertSudUltimateAsync(_powerPlanUndoStorePath, token),
+                token
             );
 
             await RefreshPowerPlanOnlyAsync();
@@ -502,6 +498,7 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
             return;
         }
 
+        var token = operation.Token;
         IsBusy = true;
         StatusSeverity = InfoBarSeverity.Informational;
         StatusMessage = "A aplicar políticas oficiais do Windows Update (Só Segurança)...";
@@ -510,7 +507,7 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
         {
             var result = await Task.Run(
                 () => _wuPolicyService.ApplySecurityOnlyPolicy(_wuPolicyUndoStorePath),
-                operation.Token
+                token
             );
 
             await RefreshWuPolicyOnlyAsync();
@@ -579,6 +576,7 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
             return;
         }
 
+        var token = operation.Token;
         IsBusy = true;
         StatusSeverity = InfoBarSeverity.Informational;
         StatusMessage = "A restaurar políticas anteriores do Windows Update...";
@@ -587,7 +585,7 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
         {
             var result = await Task.Run(
                 () => _wuPolicyService.RevertPolicy(_wuPolicyUndoStorePath),
-                operation.Token
+                token
             );
 
             await RefreshWuPolicyOnlyAsync();
@@ -656,6 +654,7 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
             return;
         }
 
+        var token = operation.Token;
         IsBusy = true;
         try
         {
@@ -665,7 +664,7 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
                     tool.Title,
                     tool.WarningSummary,
                     "Executar",
-                    operation.Token
+                    token
                 );
                 if (!confirmed)
                 {
@@ -679,7 +678,7 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
 
             var progress = CreateLiveLogProgress();
             var result = await Task.Run(
-                () => _repairService.RunAsync(tool.Operation, progress, operation.Token),
+                () => _repairService.RunAsync(tool.Operation, progress, token),
                 CancellationToken.None
             );
 
@@ -766,6 +765,7 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
             return;
         }
 
+        var token = operation.Token;
         IsBusy = true;
         ClearLiveLogBuffer();
         StatusSeverity = InfoBarSeverity.Informational;
@@ -775,8 +775,7 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
         {
             var progress = CreateLiveLogProgress();
             var result = await Task.Run(
-                () =>
-                    _wingetService.InstallPackageAsync(app.PackageId, progress, operation.Token),
+                () => _wingetService.InstallPackageAsync(app.PackageId, progress, token),
                 CancellationToken.None
             );
 
@@ -821,6 +820,7 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
             return;
         }
 
+        var token = operation.Token;
         IsBusy = true;
         StatusSeverity = InfoBarSeverity.Informational;
         StatusMessage = "A procurar atualizações disponíveis no Winget...";
@@ -828,8 +828,8 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
         try
         {
             var (succeeded, items, message) = await Task.Run(
-                () => _wingetService.ListUpgradesAsync(operation.Token),
-                operation.Token
+                () => _wingetService.ListUpgradesAsync(token),
+                token
             );
 
             if (succeeded)
@@ -892,6 +892,7 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
             return;
         }
 
+        var token = operation.Token;
         IsBusy = true;
         ClearLiveLogBuffer();
         StatusSeverity = InfoBarSeverity.Informational;
@@ -901,8 +902,7 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
         {
             var progress = CreateLiveLogProgress();
             var result = await Task.Run(
-                () =>
-                    _wingetService.UpgradePackageAsync(item.PackageId, progress, operation.Token),
+                () => _wingetService.UpgradePackageAsync(item.PackageId, progress, token),
                 CancellationToken.None
             );
 
@@ -967,6 +967,7 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
     /// <inheritdoc />
     public void Dispose()
     {
+        CancellationTokenSource? ctsToDispose = null;
         lock (_ctsLock)
         {
             if (_disposed)
@@ -976,9 +977,16 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
 
             _disposed = true;
             _activeCts?.Cancel();
-            _activeCts?.Dispose();
+            if (!_ctsOwnedByOperation)
+            {
+                ctsToDispose = _activeCts;
+            }
+
             _activeCts = null;
         }
+
+        // Only dispose when no ActiveOperation owns the CTS; in-flight ops dispose on completion.
+        ctsToDispose?.Dispose();
     }
 
     private async Task RefreshAllAsync(bool suppressCancellationStatus)
@@ -994,6 +1002,7 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
             return;
         }
 
+        var token = operation.Token;
         _retryInitialRefreshOnNavigate = false;
         IsRefreshing = true;
         StatusSeverity = InfoBarSeverity.Informational;
@@ -1004,19 +1013,19 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
         {
             var powerTask = Task.Run(
                 () => _powerPlanService.GetStatus(_powerPlanUndoStorePath),
-                operation.Token
+                token
             );
             var wuTask = Task.Run(
                 () => _wuPolicyService.GetStatus(_wuPolicyUndoStorePath),
-                operation.Token
+                token
             );
             var wingetTask = Task.Run(
-                () => _wingetService.CheckAvailabilityAsync(operation.Token),
-                operation.Token
+                () => _wingetService.CheckAvailabilityAsync(token),
+                token
             );
 
             await Task.WhenAll(powerTask, wuTask, wingetTask);
-            operation.Token.ThrowIfCancellationRequested();
+            token.ThrowIfCancellationRequested();
 
             ApplyPowerPlanStatus(powerTask.Result);
             ApplyWuPolicyStatus(wuTask.Result);
@@ -1209,9 +1218,11 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
             }
 
             var cts = new CancellationTokenSource();
+            var token = cts.Token;
             _activeCts = cts;
+            _ctsOwnedByOperation = true;
             _isActiveOperationReadOnly = isReadOnly;
-            return new ActiveOperation(cts);
+            return new ActiveOperation(cts, token);
         }
     }
 
@@ -1222,6 +1233,7 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
             if (ReferenceEquals(_activeCts, source))
             {
                 _activeCts = null;
+                _ctsOwnedByOperation = false;
                 _isActiveOperationReadOnly = false;
             }
         }
@@ -1236,7 +1248,7 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
             return;
         }
 
-        string snapshot;
+        bool shouldScheduleFlush;
         lock (_logLock)
         {
             _liveLogLines.Enqueue(line.TrimEnd());
@@ -1245,20 +1257,54 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
                 _liveLogLines.Dequeue();
             }
 
-            snapshot = string.Join(Environment.NewLine, _liveLogLines);
+            shouldScheduleFlush = ScheduleLogFlushLocked();
         }
 
-        _ = UiThread.InvokeAsync(() => LiveLogText = snapshot);
+        if (shouldScheduleFlush)
+        {
+            _ = UiThread.InvokeAsync(FlushLiveLogOnUiThread);
+        }
     }
 
     private void ClearLiveLogBuffer()
     {
+        bool shouldScheduleFlush;
         lock (_logLock)
         {
             _liveLogLines.Clear();
+            shouldScheduleFlush = ScheduleLogFlushLocked();
         }
 
-        _ = UiThread.InvokeAsync(() => LiveLogText = string.Empty);
+        if (shouldScheduleFlush)
+        {
+            _ = UiThread.InvokeAsync(FlushLiveLogOnUiThread);
+        }
+    }
+
+    private bool ScheduleLogFlushLocked()
+    {
+        if (_isLogFlushPending)
+        {
+            return false;
+        }
+
+        _isLogFlushPending = true;
+        return true;
+    }
+
+    private void FlushLiveLogOnUiThread()
+    {
+        string snapshot;
+        lock (_logLock)
+        {
+            _isLogFlushPending = false;
+            snapshot =
+                _liveLogLines.Count == 0
+                    ? string.Empty
+                    : string.Join(Environment.NewLine, _liveLogLines);
+        }
+
+        LiveLogText = snapshot;
     }
 
     private static string FormatPowerSettingValue(uint? value, bool isPcie) =>
@@ -1294,10 +1340,11 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
         _snackbarService.Show(title, message, appearance, new SymbolIcon(icon), timeout);
     }
 
-    private sealed class ActiveOperation(CancellationTokenSource source) : IDisposable
+    private sealed class ActiveOperation(CancellationTokenSource source, CancellationToken token)
+        : IDisposable
     {
         public CancellationTokenSource Source { get; } = source;
-        public CancellationToken Token => Source.Token;
+        public CancellationToken Token { get; } = token;
 
         public void Dispose()
         {

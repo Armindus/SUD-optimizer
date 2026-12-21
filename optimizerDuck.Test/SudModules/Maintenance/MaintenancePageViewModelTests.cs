@@ -410,6 +410,114 @@ public sealed class MaintenancePageViewModelTests : IDisposable
         Assert.NotNull(provider.GetRequiredService<MaintenancePageViewModel>());
     }
 
+    [Fact]
+    public Task RunRepairToolCommand_DisposeMidFlight_CancelsCleanlyWithoutObjectDisposedException() =>
+        RunInStaThreadAsync(async () =>
+        {
+            var confirmStarted = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously
+            );
+            var releaseConfirm = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously
+            );
+            var repairHarness = CreateRepairHarness();
+            var snackbar = new FakeSnackbarService();
+
+            var vm = CreateViewModel(
+                new FakePowerEnvironment(isLaptop: false).CreateService(),
+                repairHarness.CreateService(),
+                CreateWuPolicyService(WindowsEdition.Pro, "Windows Pro"),
+                new FakeWingetHarness().CreateService(),
+                snackbar,
+                confirmActionAsync: async (_, _, _, _) =>
+                {
+                    confirmStarted.TrySetResult();
+                    await releaseConfirm.Task;
+                    return true;
+                }
+            );
+
+            await vm.OnNavigatedToAsync();
+            var mutatingTool = Assert.Single(
+                vm.RepairTools,
+                t => t.Operation == WindowsRepairOperation.RestoreSystemImageAndSfc
+            );
+
+            var runTask = vm.RunRepairToolCommand.ExecuteAsync(mutatingTool);
+            await confirmStarted.Task.WaitAsync(
+                TimeSpan.FromSeconds(5),
+                TestContext.Current.CancellationToken
+            );
+
+            vm.Dispose();
+            releaseConfirm.TrySetResult();
+
+            var exception = await Record.ExceptionAsync(() =>
+                runTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken)
+            );
+
+            Assert.Null(exception);
+            Assert.False(vm.IsBusy);
+            Assert.Equal(InfoBarSeverity.Informational, vm.StatusSeverity);
+            Assert.Contains("cancelad", vm.StatusMessage, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain("disposed", vm.StatusMessage, StringComparison.OrdinalIgnoreCase);
+            Assert.DoesNotContain(
+                "ObjectDisposed",
+                vm.StatusMessage,
+                StringComparison.OrdinalIgnoreCase
+            );
+            Assert.Empty(repairHarness.ExecutedCommands);
+        });
+
+    [Fact]
+    public Task LiveLog_CapsAt400LinesAndClearLogResetsLiveLogText() =>
+        RunInStaThreadAsync(async () =>
+        {
+            var repairHarness = CreateRepairHarness();
+            repairHarness.CommandHandler = (_, args, progress, _) =>
+            {
+                if (args.Contains("/CheckHealth"))
+                {
+                    for (var i = 1; i <= 450; i++)
+                    {
+                        progress?.Report($"LINE-{i:D3}");
+                    }
+                }
+
+                return Task.FromResult(0);
+            };
+
+            using var vm = CreateViewModel(
+                new FakePowerEnvironment(isLaptop: false).CreateService(),
+                repairHarness.CreateService(),
+                CreateWuPolicyService(WindowsEdition.Pro, "Windows Pro"),
+                new FakeWingetHarness().CreateService(),
+                new FakeSnackbarService()
+            );
+
+            await vm.OnNavigatedToAsync();
+            var readOnlyTool = Assert.Single(
+                vm.RepairTools,
+                t => t.Operation == WindowsRepairOperation.CheckHealthReadOnly
+            );
+
+            await vm.RunRepairToolCommand.ExecuteAsync(readOnlyTool);
+
+            Assert.True(vm.HasLiveLog);
+            var lines = vm.LiveLogText.Split(
+                Environment.NewLine,
+                StringSplitOptions.RemoveEmptyEntries
+            );
+            Assert.Equal(400, lines.Length);
+            Assert.DoesNotContain("LINE-001", lines);
+            Assert.Contains("LINE-450", lines);
+
+            vm.ClearLogCommand.Execute(null);
+
+            Assert.Equal(string.Empty, vm.LiveLogText);
+            Assert.False(vm.HasLiveLog);
+        });
+
     private MaintenancePageViewModel CreateViewModel(
         SudPowerPlanService powerPlanService,
         WindowsRepairService repairService,
