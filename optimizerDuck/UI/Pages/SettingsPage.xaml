@@ -278,7 +278,7 @@
                                         Margin="0,2,0,0"
                                         FontTypography="Caption"
                                         Foreground="{DynamicResource TextFillColorTertiaryBrush}"
-                                        Text="Baseado no projeto open-source optimizerDuck (itsfatduck) — Licença GNU GPL v3.0"
+                                        Text="Baseado no projeto open-source optimizerDuck v2.30.0 (itsfatduck) — Licença GNU GPL v3.0"
                                         TextWrapping="Wrap" />
                                 </StackPanel>
                             </Grid>

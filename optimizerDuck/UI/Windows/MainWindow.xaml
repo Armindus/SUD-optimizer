@@ -49,6 +49,12 @@
                     Icon="{ui:SymbolIcon Home24}"
                     TargetPageType="{x:Type pages:DashboardPage}" />
 
+                <controls:FilledNavigationViewItem
+                    Content="Diagnóstico &amp; Relatório"
+                    Cursor="Hand"
+                    Icon="{ui:SymbolIcon ShieldCheckmark24}"
+                    TargetPageType="{x:Type sudDiag:DiagnosticsPage}" />
+
                 <ui:NavigationViewItemSeparator Margin="0,2,0,2" />
 
                 <controls:FilledNavigationViewItem
@@ -56,6 +62,26 @@
                     Cursor="Hand"
                     Icon="{ui:SymbolIcon Flash24}"
                     TargetPageType="{x:Type pages:OptimizePage}" />
+
+                <controls:FilledNavigationViewItem
+                    Content="NVIDIA &amp; GPU Pro"
+                    Cursor="Hand"
+                    Icon="{ui:SymbolIcon DeveloperBoard24}"
+                    TargetPageType="{x:Type sudNvidia:NvidiaPage}" />
+
+                <controls:FilledNavigationViewItem
+                    Content="Rede &amp; Router"
+                    Cursor="Hand"
+                    Icon="{ui:SymbolIcon Wifi124}"
+                    TargetPageType="{x:Type sudNet:NetworkPage}" />
+
+                <controls:FilledNavigationViewItem
+                    Content="Manutenção &amp; Winget"
+                    Cursor="Hand"
+                    Icon="{ui:SymbolIcon Wrench24}"
+                    TargetPageType="{x:Type sudMaint:MaintenancePage}" />
+
+                <ui:NavigationViewItemSeparator Margin="0,2,0,2" />
 
                 <controls:FilledNavigationViewItem
                     x:Name="CustomizeMenuItem"
@@ -70,7 +96,11 @@
                     Icon="{ui:SymbolIcon Delete24}"
                     TargetPageType="{x:Type pages:BloatwarePage}" />
 
-                <ui:NavigationViewItemSeparator Margin="0,2,0,2" />
+                <controls:FilledNavigationViewItem
+                    Content="{extensions:Loc Sidebar.DiskCleanup}"
+                    Cursor="Hand"
+                    Icon="{ui:SymbolIcon HardDrive20}"
+                    TargetPageType="{x:Type pages:DiskCleanupPage}" />
 
                 <controls:FilledNavigationViewItem
                     Content="{extensions:Loc Sidebar.StartupManager}"
@@ -83,38 +113,6 @@
                     Cursor="Hand"
                     Icon="{ui:SymbolIcon TabDesktopArrowClockwise24}"
                     TargetPageType="{x:Type pages:ScheduledTasksPage}" />
-
-                <controls:FilledNavigationViewItem
-                    Content="{extensions:Loc Sidebar.DiskCleanup}"
-                    Cursor="Hand"
-                    Icon="{ui:SymbolIcon HardDrive20}"
-                    TargetPageType="{x:Type pages:DiskCleanupPage}" />
-
-                <ui:NavigationViewItemSeparator Margin="0,2,0,2" />
-
-                <controls:FilledNavigationViewItem
-                    Content="Diagnóstico &amp; Relatório"
-                    Cursor="Hand"
-                    Icon="{ui:SymbolIcon ShieldCheckmark24}"
-                    TargetPageType="{x:Type sudDiag:DiagnosticsPage}" />
-
-                <controls:FilledNavigationViewItem
-                    Content="Rede &amp; Router"
-                    Cursor="Hand"
-                    Icon="{ui:SymbolIcon Wifi124}"
-                    TargetPageType="{x:Type sudNet:NetworkPage}" />
-
-                <controls:FilledNavigationViewItem
-                    Content="NVIDIA &amp; GPU Pro"
-                    Cursor="Hand"
-                    Icon="{ui:SymbolIcon DeveloperBoard24}"
-                    TargetPageType="{x:Type sudNvidia:NvidiaPage}" />
-
-                <controls:FilledNavigationViewItem
-                    Content="Manutenção &amp; Winget"
-                    Cursor="Hand"
-                    Icon="{ui:SymbolIcon Wrench24}"
-                    TargetPageType="{x:Type sudMaint:MaintenancePage}" />
             </ui:NavigationView.MenuItems>
 
             <ui:NavigationView.FooterMenuItems>

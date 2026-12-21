@@ -182,10 +182,9 @@ public partial class App : Application
     }
 
     /// <summary>
-    ///     Applies the duck-yellow accent palette tuned for the given theme. Light
-    ///     uses deeper honey tones so accent text and fills stay readable on white;
-    ///     dark keeps the brighter golden tones. Centralized so startup and theme
-    ///     switches always use the same palettes.
+    ///     Applies the SUDweb turquoise/cyan accent palette tuned for the given theme. Light
+    ///     uses deep ocean-teal tones so accent text and fills maintain WCAG AA contrast on white;
+    ///     dark uses luminous turquoise/cyan tones aligned with the SUDweb shield emblem.
     /// </summary>
     private readonly record struct AccentPalette(
         Color SystemAccent,
@@ -207,37 +206,37 @@ public partial class App : Application
     {
         if (theme == ApplicationTheme.Dark)
         {
-            var primary = Color.FromRgb(235, 193, 94);
-            var secondary = Color.FromRgb(255, 247, 200);
-            var tertiary = Color.FromRgb(255, 243, 131);
+            var primary = Color.FromRgb(56, 189, 248);
+            var secondary = Color.FromRgb(45, 212, 191);
+            var tertiary = Color.FromRgb(103, 232, 249);
             return new AccentPalette(
-                SystemAccent: Color.FromRgb(216, 155, 29),
+                SystemAccent: Color.FromRgb(14, 165, 233),
                 Primary: primary,
                 Secondary: secondary,
                 Tertiary: tertiary,
                 FillDefault: secondary,
-                FillSecondary: Color.FromArgb(0xE5, 255, 247, 200),
-                FillTertiary: Color.FromArgb(0xCC, 255, 247, 200),
+                FillSecondary: Color.FromArgb(0xE5, 45, 212, 191),
+                FillTertiary: Color.FromArgb(0xCC, 45, 212, 191),
                 TextPrimary: secondary,
                 TextSecondary: tertiary,
                 TextTertiary: primary,
                 OnAccentPrimary: Colors.Black,
                 OnAccentSecondary: Color.FromArgb(0x80, 0, 0, 0),
-                AccentYellow: Color.FromRgb(255, 209, 20)
+                AccentYellow: primary
             );
         }
 
-        var lightPrimary = Color.FromRgb(138, 94, 0);
-        var lightSecondary = Color.FromRgb(122, 88, 0);
-        var lightTertiary = Color.FromRgb(110, 75, 0);
+        var lightPrimary = Color.FromRgb(14, 116, 144);
+        var lightSecondary = Color.FromRgb(15, 118, 110);
+        var lightTertiary = Color.FromRgb(21, 94, 117);
         return new AccentPalette(
             SystemAccent: lightPrimary,
             Primary: lightPrimary,
             Secondary: lightSecondary,
             Tertiary: lightTertiary,
             FillDefault: lightPrimary,
-            FillSecondary: Color.FromArgb(0xE5, 138, 94, 0),
-            FillTertiary: Color.FromArgb(0xCC, 138, 94, 0),
+            FillSecondary: Color.FromArgb(0xE5, 14, 116, 144),
+            FillTertiary: Color.FromArgb(0xCC, 14, 116, 144),
             TextPrimary: lightSecondary,
             TextSecondary: lightTertiary,
             TextTertiary: lightPrimary,

@@ -17,8 +17,8 @@
         <Authors>fatDuck</Authors>
         <ApplicationIcon>Assets\Sud\sud-icon.ico</ApplicationIcon>
         <Company>SUDweb</Company>
-        <FileVersion>2.30.0</FileVersion>
-        <Version>2.30.0</Version>
+        <FileVersion>1.0.0</FileVersion>
+        <Version>1.0.0</Version>
         <Product>SUD Optimizer</Product>
         <Copyright>Copyright SUDweb &amp; fatDuck 2026 (GNU GPL v3.0)</Copyright>
         <AssemblyTitle>SUD Optimizer</AssemblyTitle>
