@@ -27,7 +27,7 @@
         <StackPanel Grid.Row="0">
             <ui:TextBlock
                 FontTypography="Subtitle"
-                Text="{ext:Loc LegalDialog.Intro.Title}"
+                Text="Welcome to SUD Optimizer!"
                 TextWrapping="Wrap" />
             <ui:TextBlock
                 Margin="0,6,0,0"
@@ -196,7 +196,7 @@
                             <ui:TextBlock
                                 FontTypography="Caption"
                                 Foreground="{DynamicResource TextFillColorSecondaryBrush}"
-                                Text="Site oficial da SUDweb para downloads e informações."
+                                Text="Official SUDweb website, downloads &amp; info."
                                 TextWrapping="Wrap" />
                         </StackPanel>
                     </ui:CardAction>

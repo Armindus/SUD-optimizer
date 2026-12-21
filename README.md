@@ -111,7 +111,9 @@ Most Windows "tweakers" rely on opaque scripts, placebo registry edits, or destr
 3. **Requirements:** Windows 10 (1809+) or Windows 11 (64-bit). No .NET runtime installation is required for the self-contained single-file release.
 
 > [!NOTE]
-> **Windows SmartScreen Notice:** Because SUD Optimizer is an independent open-source project without a paid EV code-signing certificate, Windows SmartScreen may show *"Windows protected your PC"* on first launch. Click **More info → Run anyway**, or build directly from this repository using the steps below.
+> **Windows SmartScreen & Smart App Control Notice:** Because SUD Optimizer is an independent open-source project without a paid code-signing certificate yet:
+> - **Windows SmartScreen** may show *"Windows protected your PC"* on first run — click **More info → Run anyway** (or verify the SHA-256 checksum / build from source below).
+> - **Windows 11 Smart App Control (SAC)** (enabled by default on clean Windows 11 installs) strictly blocks *all* unsigned third-party `.exe` binaries until Microsoft's cloud reputation approves the release or code-signing is added. You can verify or compile from source, and we are applying for open-source code signing.
 
 ---
 

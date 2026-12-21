@@ -65,8 +65,8 @@ public partial class MainWindow : IWindow
 
     internal void UpdatePendingIndicator(bool hasPending)
     {
-        AppTitleText.Text = hasPending ? "optimizerDuck*" : "optimizerDuck";
-        Title = hasPending ? "optimizerDuck*" : "optimizerDuck";
+        AppTitleText.Text = hasPending ? "SUD Optimizer*" : "SUD Optimizer";
+        Title = hasPending ? "SUD Optimizer*" : "SUD Optimizer";
     }
 
     private async void OnRootNavigationLoaded(object sender, RoutedEventArgs e)
