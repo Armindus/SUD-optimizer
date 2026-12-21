@@ -45,6 +45,11 @@ public sealed class WindowsUpdatePolicyService
         new(AuRelativeSubKey, "NoAutoRebootWithLoggedOnUsers", NoAutoRebootEnabled),
     ];
 
+    private static readonly HashSet<(string RelativeSubKey, string ValueName)> AllowedTargetKeys =
+        Targets
+            .Select(static t => (t.RelativeSubKey, t.ValueName))
+            .ToHashSet(TargetKeyComparer.Instance);
+
     private static readonly Lock _lock = new();
     private static readonly JsonSerializerOptions _jsonOptions = new() { WriteIndented = true };
 
@@ -715,9 +720,9 @@ public sealed class WindowsUpdatePolicyService
                     return true;
                 case RegistryValueKind.MultiString:
                     var multi = JsonSerializer.Deserialize<string[]>(serialized, _jsonOptions);
-                    if (multi is null)
+                    if (multi is null || multi.Any(static s => s is null))
                     {
-                        error = "Valor MultiString nulo no backup.";
+                        error = "Valor MultiString nulo ou com elemento nulo no backup.";
                         return false;
                     }
 
@@ -801,7 +806,7 @@ public sealed class WindowsUpdatePolicyService
                 json,
                 _jsonOptions
             );
-            if (parsed is null || parsed.Backups is null || parsed.Backups.Count == 0)
+            if (parsed is null || parsed.Backups is null || parsed.Backups.Count != Targets.Length)
             {
                 return new UndoReadResult(
                     UndoReadKind.Corrupt,
@@ -810,12 +815,15 @@ public sealed class WindowsUpdatePolicyService
                 );
             }
 
+            var seenTargets = new HashSet<(string RelativeSubKey, string ValueName)>(
+                TargetKeyComparer.Instance
+            );
+
             foreach (var backup in parsed.Backups)
             {
                 if (
                     backup is null
                     || backup.RelativeSubKey is null
-                    || !IsAllowedRelativeSubKey(backup.RelativeSubKey)
                     || string.IsNullOrWhiteSpace(backup.ValueName)
                 )
                 {
@@ -823,6 +831,25 @@ public sealed class WindowsUpdatePolicyService
                         UndoReadKind.Corrupt,
                         null,
                         "Entrada de backup inválida."
+                    );
+                }
+
+                var targetKey = (backup.RelativeSubKey, backup.ValueName);
+                if (!AllowedTargetKeys.Contains(targetKey))
+                {
+                    return new UndoReadResult(
+                        UndoReadKind.Corrupt,
+                        null,
+                        $"Entrada de backup fora dos alvos gerenciados: '{DescribeTarget(backup)}'."
+                    );
+                }
+
+                if (!seenTargets.Add(targetKey))
+                {
+                    return new UndoReadResult(
+                        UndoReadKind.Corrupt,
+                        null,
+                        $"Entrada de backup duplicada: '{DescribeTarget(backup)}'."
                     );
                 }
 
@@ -853,9 +880,23 @@ public sealed class WindowsUpdatePolicyService
         }
     }
 
-    private static bool IsAllowedRelativeSubKey(string relativeSubKey) =>
-        relativeSubKey.Length == 0
-        || string.Equals(relativeSubKey, AuRelativeSubKey, StringComparison.OrdinalIgnoreCase);
+    private sealed class TargetKeyComparer : IEqualityComparer<(string RelativeSubKey, string ValueName)>
+    {
+        public static readonly TargetKeyComparer Instance = new();
+
+        public bool Equals(
+            (string RelativeSubKey, string ValueName) x,
+            (string RelativeSubKey, string ValueName) y
+        ) =>
+            string.Equals(x.RelativeSubKey, y.RelativeSubKey, StringComparison.OrdinalIgnoreCase)
+            && string.Equals(x.ValueName, y.ValueName, StringComparison.OrdinalIgnoreCase);
+
+        public int GetHashCode((string RelativeSubKey, string ValueName) obj) =>
+            HashCode.Combine(
+                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.RelativeSubKey),
+                StringComparer.OrdinalIgnoreCase.GetHashCode(obj.ValueName)
+            );
+    }
 
     private static void PreserveCorruptStoreBackupUnsafe(string storePath)
     {

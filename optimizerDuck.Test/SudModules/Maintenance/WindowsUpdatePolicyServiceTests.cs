@@ -274,6 +274,115 @@ public sealed class WindowsUpdatePolicyServiceTests : IDisposable
         Assert.Equal(corruptContent, File.ReadAllText(_undoStorePath, Encoding.UTF8));
     }
 
+    [Fact]
+    public void RevertPolicy_WhenUndoJsonIsTruncatedOrTargetsUnmanagedValue_FailsAsCorruptWithoutTouchingRegistry()
+    {
+        var service = CreateService(WindowsEdition.Pro, "Windows Pro");
+
+        // Case 1: Truncated backup containing only 1 of the 5 managed targets.
+        var truncatedState = new WindowsUpdatePolicyUndoState(
+            DateTimeOffset.UtcNow,
+            [new RegistryValueBackup("", "DeferFeatureUpdates", false, null, null)]
+        );
+        var truncatedJson = JsonSerializer.Serialize(truncatedState);
+        File.WriteAllText(
+            _undoStorePath,
+            truncatedJson,
+            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)
+        );
+
+        Assert.False(service.GetStatus(_undoStorePath).HasUndoBaseline);
+        var truncatedResult = service.RevertPolicy(_undoStorePath);
+        Assert.False(truncatedResult.Succeeded);
+        Assert.Contains("corrompido", truncatedResult.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.True(File.Exists(_undoStorePath));
+        Assert.Equal(truncatedJson, File.ReadAllText(_undoStorePath, Encoding.UTF8));
+        Assert.False(SubKeyExists(""));
+
+        // Case 2: 5 entries where one targets an unmanaged value name.
+        var unmanagedState = new WindowsUpdatePolicyUndoState(
+            DateTimeOffset.UtcNow,
+            [
+                new RegistryValueBackup("", "DeferFeatureUpdates", false, null, null),
+                new RegistryValueBackup("", "DeferFeatureUpdatesPeriodInDays", false, null, null),
+                new RegistryValueBackup("", "DeferQualityUpdates", false, null, null),
+                new RegistryValueBackup("", "DeferQualityUpdatesPeriodInDays", false, null, null),
+                new RegistryValueBackup("", "TargetReleaseVersionInfo", true, "String", "24H2"),
+            ]
+        );
+        var unmanagedJson = JsonSerializer.Serialize(unmanagedState);
+        File.WriteAllText(
+            _undoStorePath,
+            unmanagedJson,
+            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)
+        );
+
+        Assert.False(service.GetStatus(_undoStorePath).HasUndoBaseline);
+        var unmanagedResult = service.RevertPolicy(_undoStorePath);
+        Assert.False(unmanagedResult.Succeeded);
+        Assert.Contains("corrompido", unmanagedResult.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.True(File.Exists(_undoStorePath));
+        Assert.Equal(unmanagedJson, File.ReadAllText(_undoStorePath, Encoding.UTF8));
+        Assert.False(SubKeyExists(""));
+
+        // Case 3: 5 entries with a duplicate target (missing AU\NoAutoRebootWithLoggedOnUsers).
+        var duplicateState = new WindowsUpdatePolicyUndoState(
+            DateTimeOffset.UtcNow,
+            [
+                new RegistryValueBackup("", "DeferFeatureUpdates", false, null, null),
+                new RegistryValueBackup("", "DeferFeatureUpdates", false, null, null),
+                new RegistryValueBackup("", "DeferFeatureUpdatesPeriodInDays", false, null, null),
+                new RegistryValueBackup("", "DeferQualityUpdates", false, null, null),
+                new RegistryValueBackup("", "DeferQualityUpdatesPeriodInDays", false, null, null),
+            ]
+        );
+        var duplicateJson = JsonSerializer.Serialize(duplicateState);
+        File.WriteAllText(
+            _undoStorePath,
+            duplicateJson,
+            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)
+        );
+
+        Assert.False(service.GetStatus(_undoStorePath).HasUndoBaseline);
+        var duplicateResult = service.RevertPolicy(_undoStorePath);
+        Assert.False(duplicateResult.Succeeded);
+        Assert.Contains("corrompido", duplicateResult.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.True(File.Exists(_undoStorePath));
+        Assert.Equal(duplicateJson, File.ReadAllText(_undoStorePath, Encoding.UTF8));
+        Assert.False(SubKeyExists(""));
+    }
+
+    [Fact]
+    public void RevertPolicy_WhenUndoJsonHasNullMultiStringElement_FailsAsCorruptWithoutThrowing()
+    {
+        var service = CreateService(WindowsEdition.Pro, "Windows Pro");
+
+        var nullMultiState = new WindowsUpdatePolicyUndoState(
+            DateTimeOffset.UtcNow,
+            [
+                new RegistryValueBackup("", "DeferFeatureUpdates", true, "MultiString", "[\"a\", null]"),
+                new RegistryValueBackup("", "DeferFeatureUpdatesPeriodInDays", false, null, null),
+                new RegistryValueBackup("", "DeferQualityUpdates", false, null, null),
+                new RegistryValueBackup("", "DeferQualityUpdatesPeriodInDays", false, null, null),
+                new RegistryValueBackup(AuSubKeyName, "NoAutoRebootWithLoggedOnUsers", false, null, null),
+            ]
+        );
+        var json = JsonSerializer.Serialize(nullMultiState);
+        File.WriteAllText(
+            _undoStorePath,
+            json,
+            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)
+        );
+
+        Assert.False(service.GetStatus(_undoStorePath).HasUndoBaseline);
+        var result = service.RevertPolicy(_undoStorePath);
+        Assert.False(result.Succeeded);
+        Assert.Contains("corrompido", result.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.True(File.Exists(_undoStorePath));
+        Assert.Equal(json, File.ReadAllText(_undoStorePath, Encoding.UTF8));
+        Assert.False(SubKeyExists(""));
+    }
+
     private WindowsUpdatePolicyService CreateService(
         WindowsEdition edition,
         string editionDisplay
