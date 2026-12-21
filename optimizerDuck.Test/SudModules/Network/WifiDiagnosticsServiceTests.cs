@@ -14,7 +14,7 @@ public class WifiDiagnosticsServiceTests
                 Name                   : Wi-Fi
                 Description            : TP-Link Wireless USB Adapter
                 State                  : connected
-                SSID                   : TP-Link_89FF_5G
+                SSID                   : HomeWiFi_5G
                 Band                   : 5 GHz
                 Channel                : 48
                 Receive rate (Mbps)    : 433.3
@@ -29,7 +29,7 @@ public class WifiDiagnosticsServiceTests
         Assert.True(status.IsConnected);
         Assert.Equal("Wi-Fi", status.InterfaceName);
         Assert.Equal("TP-Link Wireless USB Adapter", status.AdapterDescription);
-        Assert.Equal("TP-Link_89FF_5G", status.Ssid);
+        Assert.Equal("HomeWiFi_5G", status.Ssid);
         Assert.Equal("5 GHz", status.Band);
         Assert.Equal(48, status.Channel);
         Assert.Equal(433.3, status.ReceiveMbps);
@@ -129,7 +129,7 @@ public class WifiDiagnosticsServiceTests
                 Nome                   : Wi-Fi
                 Descrio              : TP-Link Wireless USB Adapter
                 Estado                 : ligado
-                SSID                   : TP-Link_89FF_5G
+                SSID                   : HomeWiFi_5G
                 Canal                  : 48
                 Sinal                  : 94%
             """;
@@ -154,7 +154,7 @@ public class WifiDiagnosticsServiceTests
                 Name                   : Wi-Fi 2
                 Description            : TP-Link Wireless USB Adapter
                 State                  : connected
-                SSID                   : TP-Link_89FF_5G
+                SSID                   : HomeWiFi_5G
                 Band                   : 5 GHz
                 Channel                : 48
                 Receive rate (Mbps)    : 433.3
@@ -166,7 +166,7 @@ public class WifiDiagnosticsServiceTests
 
         Assert.True(status.IsConnected);
         Assert.Equal("Wi-Fi 2", status.InterfaceName);
-        Assert.Equal("TP-Link_89FF_5G", status.Ssid);
+        Assert.Equal("HomeWiFi_5G", status.Ssid);
         Assert.True(status.IsLikelyUsbAdapter);
     }
 

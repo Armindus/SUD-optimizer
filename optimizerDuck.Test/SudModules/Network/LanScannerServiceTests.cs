@@ -37,8 +37,8 @@ public class LanScannerServiceTests
         const string arpSample = """
             Interface: 192.168.1.177 --- 0x12
               Internet Address      Physical Address      Type
-              192.168.1.1           a8-29-48-bb-89-ff     dynamic
-              192.168.1.141         a8-9c-ed-71-a4-27     dynamic
+              192.168.1.1           a8-29-48-00-00-01     dynamic
+              192.168.1.141         a8-9c-ed-00-00-02     dynamic
               192.168.1.255         ff-ff-ff-ff-ff-ff     static
               224.0.0.22            01-00-5e-00-00-16     static
               239.255.255.250       01-00-5e-7f-ff-fa     static
@@ -124,7 +124,7 @@ public class LanScannerServiceTests
 
             Interface: 192.168.0.13 --- 0x12
               Internet Address      Physical Address      Type
-              192.168.0.1           60-3d-26-8b-9e-f6     dynamic
+              192.168.0.1           60-3d-26-00-00-03     dynamic
               192.168.0.255         ff-ff-ff-ff-ff-ff     static
             """;
 

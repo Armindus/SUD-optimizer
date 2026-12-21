@@ -12,7 +12,7 @@ public class DoubleNatAnalyzerTests
         {
             new(1, "192.168.1.1", 1),
             new(2, "192.168.0.1", 2),
-            new(3, "213.228.177.189", 10),
+            new(3, "198.51.100.1", 10),
         };
 
         var report = DoubleNatAnalyzer.Analyze(hops);
@@ -29,7 +29,7 @@ public class DoubleNatAnalyzerTests
         var hops = new RouteHop[]
         {
             new(1, "192.168.0.1", 1),
-            new(2, "213.228.177.189", 9),
+            new(2, "198.51.100.1", 9),
         };
 
         var report = DoubleNatAnalyzer.Analyze(hops);
@@ -46,7 +46,7 @@ public class DoubleNatAnalyzerTests
         {
             new(1, "192.168.0.1", 1),
             new(2, "100.64.10.1", 8),
-            new(3, "213.228.177.189", 12),
+            new(3, "198.51.100.1", 12),
         };
 
         var report = DoubleNatAnalyzer.Analyze(hops);
@@ -104,7 +104,7 @@ public class DoubleNatAnalyzerTests
     [Fact]
     public void IpClassifiers_DistinguishRfc1918CgnatAndPublic()
     {
-        Assert.True(DoubleNatAnalyzer.IsPrivateRfc1918("10.180.214.66"));
+        Assert.True(DoubleNatAnalyzer.IsPrivateRfc1918("10.0.0.1"));
         Assert.True(DoubleNatAnalyzer.IsPrivateRfc1918("172.16.0.1"));
         Assert.True(DoubleNatAnalyzer.IsPrivateRfc1918("172.31.255.254"));
         Assert.False(DoubleNatAnalyzer.IsPrivateRfc1918("172.32.0.1"));
