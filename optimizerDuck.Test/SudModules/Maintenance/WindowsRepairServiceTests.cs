@@ -283,6 +283,151 @@ public sealed class WindowsRepairServiceTests
         Assert.Equal(2, harness.Commands.Count);
     }
 
+    [Fact]
+    public async Task StartServiceWithTransitionsAsync_WhenInitiallyStopPending_WaitsUntilStoppedThenStartsAndWaitsForRunning()
+    {
+        const uint serviceStopped = 1;
+        const uint serviceStartPending = 2;
+        const uint serviceStopPending = 3;
+        const uint serviceRunning = 4;
+
+        var states = new Queue<uint>([
+            serviceStopPending,
+            serviceStopPending,
+            serviceStopped,
+            serviceStartPending,
+            serviceRunning,
+        ]);
+        var events = new List<string>();
+        var startCalls = 0;
+
+        var (succeeded, error) = await WindowsRepairService.StartServiceWithTransitionsAsync(
+            "wuauserv",
+            () =>
+            {
+                var state = states.Dequeue();
+                events.Add($"query:{state}");
+                return (true, state, 0, 0);
+            },
+            () =>
+            {
+                startCalls++;
+                events.Add("start");
+                return (true, 0);
+            },
+            TimeSpan.FromMilliseconds(1),
+            TimeSpan.FromSeconds(2),
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.True(succeeded, error);
+        Assert.Null(error);
+        Assert.Equal(1, startCalls);
+        Assert.Equal(
+            [
+                "query:3",
+                "query:3",
+                "query:1",
+                "start",
+                "query:2",
+                "query:4",
+            ],
+            events
+        );
+    }
+
+    [Fact]
+    public async Task StartServiceWithTransitionsAsync_WhenErrorAlreadyRunningAndStopPending_WaitsForStopThenRetriesOnceAndSucceeds()
+    {
+        const uint serviceStopped = 1;
+        const uint serviceStopPending = 3;
+        const uint serviceRunning = 4;
+        const int errorServiceAlreadyRunning = 1056;
+
+        var states = new Queue<uint>([
+            serviceStopped,
+            serviceStopPending,
+            serviceStopPending,
+            serviceStopped,
+            serviceRunning,
+        ]);
+        var startResults = new Queue<(bool Ok, int Error)>([
+            (false, errorServiceAlreadyRunning),
+            (true, 0),
+        ]);
+        var events = new List<string>();
+
+        var (succeeded, error) = await WindowsRepairService.StartServiceWithTransitionsAsync(
+            "bits",
+            () =>
+            {
+                var state = states.Dequeue();
+                events.Add($"query:{state}");
+                return (true, state, 0, 0);
+            },
+            () =>
+            {
+                var result = startResults.Dequeue();
+                events.Add($"start:{result.Ok}:{result.Error}");
+                return result;
+            },
+            TimeSpan.FromMilliseconds(1),
+            TimeSpan.FromSeconds(2),
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.True(succeeded, error);
+        Assert.Null(error);
+        Assert.Equal(
+            [
+                "query:1",
+                "start:False:1056",
+                "query:3",
+                "query:3",
+                "query:1",
+                "start:True:0",
+                "query:4",
+            ],
+            events
+        );
+    }
+
+    [Theory]
+    [InlineData(1u)] // ServiceStopped unexpectedly after ERROR_SERVICE_ALREADY_RUNNING
+    [InlineData(3u)] // Still ServiceStopPending even after waiting and retrying once
+    public async Task StartServiceWithTransitionsAsync_WhenErrorAlreadyRunningDoesNotReachRunning_Fails(
+        uint stateAfter1056
+    )
+    {
+        const uint serviceStopped = 1;
+        const uint serviceStopPending = 3;
+        const int errorServiceAlreadyRunning = 1056;
+
+        var states =
+            stateAfter1056 == serviceStopPending
+                ? new Queue<uint>([serviceStopped, serviceStopPending, serviceStopped, serviceStopPending])
+                : new Queue<uint>([serviceStopped, stateAfter1056]);
+        var startCalls = 0;
+
+        var (succeeded, error) = await WindowsRepairService.StartServiceWithTransitionsAsync(
+            "cryptsvc",
+            () => (true, states.Dequeue(), 0, 0),
+            () =>
+            {
+                startCalls++;
+                return (false, errorServiceAlreadyRunning);
+            },
+            TimeSpan.FromMilliseconds(1),
+            TimeSpan.FromSeconds(2),
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.False(succeeded);
+        Assert.NotNull(error);
+        Assert.Contains("1056", error, StringComparison.Ordinal);
+        Assert.Equal(stateAfter1056 == serviceStopPending ? 2 : 1, startCalls);
+    }
+
     private sealed class SyncProgress(Action<string> onReport) : IProgress<string>
     {
         public void Report(string value) => onReport(value);

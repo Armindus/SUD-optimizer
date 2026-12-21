@@ -812,76 +812,21 @@ public sealed partial class WindowsRepairService
 
             try
             {
-                if (!ScmInterop.QueryServiceStatus(service, out var status))
-                {
-                    return (
-                        false,
-                        $"Não foi possível consultar o estado do serviço '{serviceName}' (erro Win32 {Marshal.GetLastWin32Error()})."
-                    );
-                }
-
-                if (status.CurrentState == ScmInterop.ServiceRunning)
-                    return (true, null);
-
-                if (
-                    status.CurrentState != ScmInterop.ServiceStartPending
-                    && !ScmInterop.StartService(service, 0, IntPtr.Zero)
-                )
-                {
-                    var startError = Marshal.GetLastWin32Error();
-                    if (
-                        startError == ScmInterop.ErrorServiceAlreadyRunning
-                        || startError == ScmInterop.ErrorServiceDisabled
+                return await StartServiceWithTransitionsAsync(
+                        serviceName,
+                        () =>
+                            ScmInterop.QueryServiceStatus(service, out var status)
+                                ? (true, status.CurrentState, status.Win32ExitCode, 0)
+                                : (false, 0u, 0u, Marshal.GetLastWin32Error()),
+                        () =>
+                            ScmInterop.StartService(service, 0, IntPtr.Zero)
+                                ? (true, 0)
+                                : (false, Marshal.GetLastWin32Error()),
+                        ServicePollInterval,
+                        ServiceOperationTimeout,
+                        cancellationToken
                     )
-                        return (true, null);
-
-                    return (
-                        false,
-                        $"Não foi possível iniciar o serviço '{serviceName}' (erro Win32 {startError})."
-                    );
-                }
-
-                using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(
-                    cancellationToken
-                );
-                timeoutCts.CancelAfter(ServiceOperationTimeout);
-
-                while (true)
-                {
-                    try
-                    {
-                        await Task.Delay(ServicePollInterval, timeoutCts.Token)
-                            .ConfigureAwait(false);
-                    }
-                    catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
-                    {
-                        return (
-                            false,
-                            $"Tempo limite excedido ao aguardar o início do serviço '{serviceName}'."
-                        );
-                    }
-
-                    if (!ScmInterop.QueryServiceStatus(service, out status))
-                    {
-                        return (
-                            false,
-                            $"Não foi possível consultar o estado do serviço '{serviceName}' (erro Win32 {Marshal.GetLastWin32Error()})."
-                        );
-                    }
-
-                    if (status.CurrentState == ScmInterop.ServiceRunning)
-                        return (true, null);
-
-                    if (status.CurrentState == ScmInterop.ServiceStopped)
-                    {
-                        return status.Win32ExitCode == 0
-                            ? (true, null)
-                            : (
-                                false,
-                                $"O serviço '{serviceName}' parou inesperadamente ao iniciar (erro Win32 {status.Win32ExitCode})."
-                            );
-                    }
-                }
+                    .ConfigureAwait(false);
             }
             finally
             {
@@ -891,6 +836,190 @@ public sealed partial class WindowsRepairService
         finally
         {
             ScmInterop.CloseServiceHandle(manager);
+        }
+    }
+
+    internal static async Task<(bool Succeeded, string? Error)> StartServiceWithTransitionsAsync(
+        string serviceName,
+        Func<(bool Ok, uint CurrentState, uint Win32ExitCode, int Error)> queryStatus,
+        Func<(bool Ok, int Error)> startService,
+        TimeSpan pollInterval,
+        TimeSpan timeout,
+        CancellationToken cancellationToken
+    )
+    {
+        cancellationToken.ThrowIfCancellationRequested();
+
+        var query = queryStatus();
+        if (!query.Ok)
+        {
+            return (
+                false,
+                $"Não foi possível consultar o estado do serviço '{serviceName}' (erro Win32 {query.Error})."
+            );
+        }
+
+        if (query.CurrentState == ScmInterop.ServiceRunning)
+            return (true, null);
+
+        using var timeoutCts = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+        timeoutCts.CancelAfter(timeout);
+
+        var currentState = query.CurrentState;
+        var retriedAfterStopPending = false;
+
+        while (currentState != ScmInterop.ServiceStartPending)
+        {
+            if (currentState == ScmInterop.ServiceRunning)
+                return (true, null);
+
+            if (currentState == ScmInterop.ServiceStopPending)
+            {
+                var waitStop = await WaitUntilStoppedAsync(
+                        serviceName,
+                        queryStatus,
+                        pollInterval,
+                        timeoutCts.Token,
+                        cancellationToken
+                    )
+                    .ConfigureAwait(false);
+                if (!waitStop.Succeeded)
+                    return (false, waitStop.Error);
+
+                if (waitStop.CurrentState == ScmInterop.ServiceRunning)
+                    return (true, null);
+
+                if (waitStop.CurrentState == ScmInterop.ServiceStartPending)
+                    break;
+            }
+
+            var start = startService();
+            if (start.Ok)
+                break;
+
+            if (start.Error == ScmInterop.ErrorServiceDisabled)
+                return (true, null);
+
+            if (start.Error == ScmInterop.ErrorServiceAlreadyRunning)
+            {
+                query = queryStatus();
+                if (!query.Ok)
+                {
+                    return (
+                        false,
+                        $"Não foi possível consultar o estado do serviço '{serviceName}' após erro 1056 (erro Win32 {query.Error})."
+                    );
+                }
+
+                if (query.CurrentState == ScmInterop.ServiceRunning)
+                    return (true, null);
+
+                if (query.CurrentState == ScmInterop.ServiceStartPending)
+                    break;
+
+                if (
+                    query.CurrentState == ScmInterop.ServiceStopPending
+                    && !retriedAfterStopPending
+                )
+                {
+                    retriedAfterStopPending = true;
+                    currentState = ScmInterop.ServiceStopPending;
+                    continue;
+                }
+
+                return (
+                    false,
+                    $"O serviço '{serviceName}' devolveu ERROR_SERVICE_ALREADY_RUNNING (1056), mas o estado atual é {query.CurrentState}."
+                );
+            }
+
+            return (
+                false,
+                $"Não foi possível iniciar o serviço '{serviceName}' (erro Win32 {start.Error})."
+            );
+        }
+
+        while (true)
+        {
+            try
+            {
+                await Task.Delay(pollInterval, timeoutCts.Token).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!cancellationToken.IsCancellationRequested)
+            {
+                return (
+                    false,
+                    $"Tempo limite excedido ao aguardar o início do serviço '{serviceName}'."
+                );
+            }
+
+            query = queryStatus();
+            if (!query.Ok)
+            {
+                return (
+                    false,
+                    $"Não foi possível consultar o estado do serviço '{serviceName}' (erro Win32 {query.Error})."
+                );
+            }
+
+            if (query.CurrentState == ScmInterop.ServiceRunning)
+                return (true, null);
+
+            if (query.CurrentState == ScmInterop.ServiceStopped)
+            {
+                return query.Win32ExitCode == 0
+                    ? (true, null)
+                    : (
+                        false,
+                        $"O serviço '{serviceName}' parou inesperadamente ao iniciar (erro Win32 {query.Win32ExitCode})."
+                    );
+            }
+        }
+    }
+
+    private static async Task<(
+        bool Succeeded,
+        uint CurrentState,
+        string? Error
+    )> WaitUntilStoppedAsync(
+        string serviceName,
+        Func<(bool Ok, uint CurrentState, uint Win32ExitCode, int Error)> queryStatus,
+        TimeSpan pollInterval,
+        CancellationToken timeoutToken,
+        CancellationToken callerToken
+    )
+    {
+        while (true)
+        {
+            try
+            {
+                await Task.Delay(pollInterval, timeoutToken).ConfigureAwait(false);
+            }
+            catch (OperationCanceledException) when (!callerToken.IsCancellationRequested)
+            {
+                return (
+                    false,
+                    0,
+                    $"Tempo limite excedido ao aguardar a paragem do serviço '{serviceName}' antes de reiniciar."
+                );
+            }
+
+            var query = queryStatus();
+            if (!query.Ok)
+            {
+                return (
+                    false,
+                    0,
+                    $"Não foi possível consultar o estado do serviço '{serviceName}' (erro Win32 {query.Error})."
+                );
+            }
+
+            if (
+                query.CurrentState == ScmInterop.ServiceStopped
+                || query.CurrentState == ScmInterop.ServiceRunning
+                || query.CurrentState == ScmInterop.ServiceStartPending
+            )
+                return (true, query.CurrentState, null);
         }
     }
 
