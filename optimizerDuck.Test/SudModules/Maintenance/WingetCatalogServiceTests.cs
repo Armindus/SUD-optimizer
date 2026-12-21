@@ -354,6 +354,104 @@ public sealed class WingetCatalogServiceTests
         );
     }
 
+    [Fact]
+    public async Task ExecuteAndQueryMethods_WhenPostStartErrorOccurs_SurfaceStartError()
+    {
+        const string postStartError = "pipe error";
+        var harness = new WingetHarness
+        {
+            RunHandler = (_, _, _) =>
+                Task.FromResult<(bool, int, string, string, string?)>(
+                    (true, -1, string.Empty, string.Empty, postStartError)
+                ),
+        };
+        var service = harness.CreateService();
+        var ct = TestContext.Current.CancellationToken;
+
+        var availability = await service.CheckAvailabilityAsync(ct);
+        Assert.False(availability.IsAvailable);
+        Assert.Contains(postStartError, availability.Message, StringComparison.Ordinal);
+
+        var (succeeded, items, listMessage) = await service.ListUpgradesAsync(ct);
+        Assert.False(succeeded);
+        Assert.Empty(items);
+        Assert.Contains(postStartError, listMessage, StringComparison.Ordinal);
+
+        var installResult = await service.InstallPackageAsync("7zip.7zip", progress: null, ct);
+        Assert.False(installResult.Succeeded);
+        Assert.False(installResult.WasCancelled);
+        Assert.Equal(-1, installResult.ExitCode);
+        Assert.Contains(postStartError, installResult.Summary, StringComparison.Ordinal);
+        Assert.Contains(
+            installResult.LogLines,
+            line => line.Contains(postStartError, StringComparison.Ordinal)
+        );
+    }
+
+    [Fact]
+    public void ParseUpgradeTable_OverflowedAndCjkShiftedRows_UsesRightAnchorFallback()
+    {
+        const string output =
+            "Name                    Id               Version  Available  Source\r\n"
+            + "-------------------------------------------------------------------\r\n"
+            + "日本語アプリの長い名前テキストテスト Vendor.CjkApp < 2.0 2.1.0 winget\r\n"
+            + "Very Long App Name OverflowingColumn 9WZDNCRFJ3TJ 1.2.3 1.3.0 msstore\r\n"
+            + "2 upgrades available.\r\n";
+
+        var items = WingetCatalogService.ParseUpgradeTable(output);
+
+        Assert.Equal(2, items.Count);
+        Assert.Equal(
+            new WingetUpgradeItem(
+                "日本語アプリの長い名前テキストテスト",
+                "Vendor.CjkApp",
+                "< 2.0",
+                "2.1.0",
+                "winget"
+            ),
+            items[0]
+        );
+        Assert.Equal(
+            new WingetUpgradeItem(
+                "Very Long App Name OverflowingColumn",
+                "9WZDNCRFJ3TJ",
+                "1.2.3",
+                "1.3.0",
+                "msstore"
+            ),
+            items[1]
+        );
+    }
+
+    [Fact]
+    public void ParseUpgradeTable_FourColumnsWithoutSource_ParsesWithEmptySource()
+    {
+        const string output =
+            "Name                  Id                  Version  Available\r\n"
+            + "------------------------------------------------------------\r\n"
+            + "7-Zip 23.01 (x64)     7zip.7zip           23.01    24.09\r\n"
+            + "Shifted App Name BeyondColumnLimit Example.App < 1.0 1.2.0\r\n"
+            + "2 upgrades available.\r\n";
+
+        var items = WingetCatalogService.ParseUpgradeTable(output);
+
+        Assert.Equal(2, items.Count);
+        Assert.Equal(
+            new WingetUpgradeItem("7-Zip 23.01 (x64)", "7zip.7zip", "23.01", "24.09", string.Empty),
+            items[0]
+        );
+        Assert.Equal(
+            new WingetUpgradeItem(
+                "Shifted App Name BeyondColumnLimit",
+                "Example.App",
+                "< 1.0",
+                "1.2.0",
+                string.Empty
+            ),
+            items[1]
+        );
+    }
+
     private sealed class SyncProgress(Action<string> onReport) : IProgress<string>
     {
         public void Report(string value) => onReport(value);

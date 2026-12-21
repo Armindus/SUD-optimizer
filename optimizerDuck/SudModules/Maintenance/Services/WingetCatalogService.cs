@@ -231,11 +231,31 @@ public sealed partial class WingetCatalogService
 
             if (!result.Started || result.ExitCode != 0)
             {
-                if (!result.Started && !string.IsNullOrWhiteSpace(result.StartError))
+                var startError = SanitizeProgressLine(result.StartError ?? string.Empty);
+                if (!result.Started)
                 {
-                    _logger.LogInformation(
-                        "Winget is unavailable: {StartError}",
-                        result.StartError
+                    if (startError.Length > 0)
+                    {
+                        _logger.LogInformation(
+                            "Winget is unavailable: {StartError}",
+                            startError
+                        );
+                    }
+
+                    return new WingetAvailabilityStatus(false, null, WingetMissingMessage);
+                }
+
+                if (startError.Length > 0)
+                {
+                    _logger.LogWarning(
+                        "Winget availability check failed after start (exit code {ExitCode}): {StartError}",
+                        result.ExitCode,
+                        startError
+                    );
+                    return new WingetAvailabilityStatus(
+                        false,
+                        null,
+                        $"Erro ao verificar o Winget (código de saída {result.ExitCode}): {startError}"
                     );
                 }
 
@@ -283,8 +303,26 @@ public sealed partial class WingetCatalogService
 
         if (result.ExitCode != 0)
         {
-            var details = ExtractFirstNonEmptyLine(result.StdErr)
+            var startError = SanitizeProgressLine(result.StartError ?? string.Empty);
+            if (startError.Length > 0)
+            {
+                _logger.LogWarning(
+                    "Winget upgrade listing failed (exit code {ExitCode}): {StartError}",
+                    result.ExitCode,
+                    startError
+                );
+            }
+
+            var outputDetails = ExtractFirstNonEmptyLine(result.StdErr)
                 ?? ExtractFirstNonEmptyLine(result.StdOut);
+            var details = outputDetails switch
+            {
+                null when startError.Length > 0 => startError,
+                not null when startError.Length > 0
+                    && !outputDetails.Contains(startError, StringComparison.Ordinal) =>
+                    $"{outputDetails} ({startError})",
+                _ => outputDetails,
+            };
             var message = string.IsNullOrWhiteSpace(details)
                 ? $"Falha ao listar atualizações do Winget (código de saída {result.ExitCode})."
                 : $"Falha ao listar atualizações do Winget (código de saída {result.ExitCode}): {details}";
@@ -458,9 +496,20 @@ public sealed partial class WingetCatalogService
 
             if (!result.Started)
             {
-                var summary = string.IsNullOrWhiteSpace(result.StartError)
+                var startError = SanitizeProgressLine(result.StartError ?? string.Empty);
+                if (startError.Length > 0)
+                {
+                    _logger.LogInformation(
+                        "Winget failed to start for {Verb} {PackageId}: {StartError}",
+                        verb,
+                        packageId,
+                        startError
+                    );
+                }
+
+                var summary = startError.Length == 0
                     ? WingetMissingMessage
-                    : $"{WingetMissingMessage} ({result.StartError})";
+                    : $"{WingetMissingMessage} ({startError})";
                 collector.Report(summary);
                 return new WingetOperationResult(
                     packageId,
@@ -514,8 +563,24 @@ public sealed partial class WingetCatalogService
             }
 
             var actionLabel = verb == "install" ? "instalar" : "atualizar";
-            var failureSummary =
-                $"Falha ao {actionLabel} {packageId} (código de saída {result.ExitCode}).";
+            var postStartError = SanitizeProgressLine(result.StartError ?? string.Empty);
+            if (postStartError.Length > 0)
+            {
+                _logger.LogWarning(
+                    "Winget {Verb} failed for {PackageId} (exit code {ExitCode}): {StartError}",
+                    verb,
+                    packageId,
+                    result.ExitCode,
+                    postStartError
+                );
+
+                if (!ContainsLogLine(logLock, logLines, postStartError))
+                    collector.Report(postStartError);
+            }
+
+            var failureSummary = postStartError.Length > 0
+                ? $"Falha ao {actionLabel} {packageId} (código de saída {result.ExitCode}): {postStartError}"
+                : $"Falha ao {actionLabel} {packageId} (código de saída {result.ExitCode}).";
             return new WingetOperationResult(
                 packageId,
                 Succeeded: false,
@@ -999,6 +1064,14 @@ public sealed partial class WingetCatalogService
         }
 
         return true;
+    }
+
+    private static bool ContainsLogLine(Lock logLock, List<string> logLines, string line)
+    {
+        lock (logLock)
+        {
+            return logLines.Contains(line, StringComparer.Ordinal);
+        }
     }
 
     private static string[] SnapshotLogs(Lock logLock, List<string> logLines)
