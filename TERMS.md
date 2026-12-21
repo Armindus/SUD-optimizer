@@ -1,89 +1,52 @@
-# Terms of Service
+# Terms of Service — SUD Optimizer
 
-**Last Updated:** April 5, 2026
+**Last Updated:** December 21, 2026
 
 ## 1. Acceptance of Terms
 
-By downloading, installing, or using **optimizerDuck** (the "Application"), you agree to be bound by these Terms of Service. If you do not agree, do not use the Application.
+By downloading, running, or using **SUD Optimizer** (the "Application"), developed by **SUDweb** ([sudweb.pt](https://sudweb.pt)), you agree to these Terms of Service. If you do not agree, do not use the Application.
 
-## 2. Free & Open Source
+## 2. Free & Open Source (GNU GPL v3.0)
 
-optimizerDuck is a **completely free and open-source** project licensed under the [GNU General Public License v3.0](./LICENSE). You are free to:
+SUD Optimizer is free, open-source software licensed under the [GNU General Public License v3.0](./LICENSE), built on top of [`itsfatduck/optimizerDuck`](https://github.com/itsfatduck/optimizerDuck). You are free to:
+- Use the Application in compliance with applicable laws
+- Inspect and audit the complete source code
+- Modify and redistribute under the terms of the GNU GPL v3.0
+- Contribute improvements via Pull Requests
 
-- ✅ Use the Application in compliance with applicable laws and regulations.
-- ✅ **Study** the source code
-- ✅ **Modify** and **distribute** under GPL v3 terms
-- ✅ **Contribute** via pull requests
-
-There are currently no paid features.
-
-## 3. Safety & Security
+## 3. Safety & Transparency
 
 To the best of our knowledge, the Application:
+- Contains no intentionally malicious code or hidden telemetry
+- Is built transparently from public source code with automated GitHub Actions CI
+- Persists local undo baselines and creates Windows System Restore points where supported
 
-- 🔒 Contains no intentionally malicious code
-- 🔒 Is fully open-source and publicly auditable
-- 🔒 Does not include hidden or obfuscated harmful behavior
-- 🔒 Can be built from publicly available source code
-
-However, we strongly encourage users to review the source code or have it audited before use.
+We encourage users to review the source code or compile from source before use.
 
 ## 4. No Warranty
 
-The Application is provided **"AS IS"**, without warranty of any kind, express or implied, including but not limited to:
-
-- Merchantability
-- Fitness for a particular purpose
-- Non-infringement
+The Application is provided **"AS IS"**, without warranty of any kind, express or implied, including merchantability, fitness for a particular purpose, or non-infringement.
 
 ## 5. Limitation of Liability
 
-In no event shall the authors, contributors, or copyright holders be liable for any claim, damages, or other liability arising from:
-
-- ❌ **Misuse** of the Application or its features
-- ❌ **System instability** caused by applied optimizations
-- ❌ **Data loss** resulting from system changes
-- ❌ **Performance issues** from third-party software conflicts
-- ❌ **User modifications** to system settings or the Application itself
-- ❌ **Incompatibility** with specific hardware or software configurations
+In no event shall the authors, maintainers (**SUDweb / Armindus**), upstream authors (**fatDuck**), or contributors be liable for any claim, damages, data loss, system instability, hardware/software incompatibility, or other liability arising from the use or misuse of the Application.
 
 **You use this Application at your own risk.**
 
 ## 6. Recommended Precautions
 
-Before applying any optimizations, we strongly recommend:
+Before applying system changes, we strongly recommend:
+1. Creating a **Windows System Restore Point**
+2. Backing up important personal files
+3. Reviewing what each optimization or maintenance action does before confirming
 
-1. 📋 **Create a System Restore Point**
-2. 💾 **Back up important data**
-3. 📖 **Read the documentation** for each optimization
-4. 🔍 **Understand what each toggle does** before enabling it
+## 7. Third-Party Software & Services
 
-## 7. Third-Party Content
+SUD Optimizer interacts with Windows components, GPU drivers, and third-party tools such as Microsoft `winget`. SUDweb is not affiliated with or endorsed by Microsoft, NVIDIA, or any third-party software vendor.
 
-optimizerDuck may reference or interact with:
-
-- Windows operating system components
-- Third-party software installed on your system
-- Community-developed optimization techniques
-
-We are not affiliated with, endorsed by, or responsible for any third-party software or services.
-
-## 8. Modifications to Terms
-
-We may update these Terms from time to time. Continued use after changes constitutes acceptance of the new Terms. Check this page periodically for updates.
-
-## 9. Governing Law
-
-These Terms shall be governed by and construed in accordance with the laws of the jurisdiction in which the primary maintainer resides, without regard to conflict of law principles.
-
-## 10. Contact
+## 8. Contact
 
 For questions about these Terms:
-
-- 🐛 Open an [Issue](https://github.com/itsfatduck/optimizerDuck/issues)
-- 💬 Join our [Discord](https://discord.gg/tDUBDCYw9Q)
-- 🌐 Visit [optimizerduck.app](https://optimizerduck.app/)
-
----
-
-**By using optimizerDuck, you acknowledge that you have read, understood, and agree to be bound by these Terms of Service.**
+- **GitHub Issues:** https://github.com/Armindus/SUD-optimizer/issues
+- **Email:** geral@sudweb.pt
+- **Website:** https://sudweb.pt

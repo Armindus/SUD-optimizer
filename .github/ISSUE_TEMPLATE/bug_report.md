@@ -1,6 +1,6 @@
 ---
 name: "\U0001F41B Bug Report"
-about: Report a crash, error, or unexpected behavior in optimizerDuck
+about: Report a crash, error, or unexpected behavior in SUD Optimizer
 title: ''
 labels: bug
 assignees: ''
@@ -20,7 +20,7 @@ If applicable, add screenshots or a screen recording.
 
 **System info**
 - Windows version: (e.g. Windows 11 Pro 24H2, build 26100.1742)
-- optimizerDuck version: (e.g. v2.17.4 — see title bar or About page)
+- SUD Optimizer version: (e.g. v1.0.1 — see title bar or About page)
 - Ran as administrator? Yes / No
 
 **Logs**
