@@ -785,14 +785,9 @@ public sealed partial class WingetCatalogService
         {
             await Task.WhenAll(pending).WaitAsync(drainTimeout).ConfigureAwait(false);
         }
-        catch (Exception ex)
-            when (ex is TimeoutException
-                or OperationCanceledException
-                or IOException
-                or ObjectDisposedException
-            )
+        catch (Exception)
         {
-            // Best-effort bounded drain: detached child installers may keep inherited pipes open.
+            // Best-effort bounded drain: never mask cancellation/exit status or escape cleanup on stream faults.
         }
         finally
         {

@@ -1042,12 +1042,9 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
             }
             catch
             {
-                _ = wingetTask.ContinueWith(
-                    static t => _ = t.Exception,
-                    CancellationToken.None,
-                    TaskContinuationOptions.OnlyOnFaulted
-                        | TaskContinuationOptions.ExecuteSynchronously,
-                    TaskScheduler.Default
+                await ((Task)wingetTask).ConfigureAwait(
+                    ConfigureAwaitOptions.ContinueOnCapturedContext
+                        | ConfigureAwaitOptions.SuppressThrowing
                 );
                 throw;
             }

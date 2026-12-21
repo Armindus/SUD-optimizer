@@ -472,6 +472,20 @@ public sealed class WingetCatalogServiceTests
         Assert.Null(exception);
     }
 
+    [Fact]
+    public async Task DrainStreamTasksAsync_WhenStreamFaultsWithUnexpectedException_CompletesWithoutThrowing()
+    {
+        var faulted = Task.FromException(new InvalidOperationException("boom"));
+
+        var exception = await Record.ExceptionAsync(() =>
+            WingetCatalogService
+                .DrainStreamTasksAsync(Task.CompletedTask, faulted, TimeSpan.FromSeconds(1))
+                .WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken)
+        );
+
+        Assert.Null(exception);
+    }
+
     private sealed class SyncProgress(Action<string> onReport) : IProgress<string>
     {
         public void Report(string value) => onReport(value);

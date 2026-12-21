@@ -611,6 +611,169 @@ public sealed class MaintenancePageViewModelTests : IDisposable
             Assert.Equal(1u, status.UsbSuspendDc);
         });
 
+    [Fact]
+    public async Task InitializeOnceAsync_WhenEnsureSystemInfoThrows_StillLoadsRepairAndWinget()
+    {
+        using var vm = CreateViewModel(
+            new FakePowerEnvironment(isLaptop: false).CreateService(),
+            CreateRepairHarness().CreateService(),
+            CreateWuPolicyService(WindowsEdition.Pro, "Windows Pro (Professional)"),
+            new FakeWingetHarness().CreateService(),
+            new FakeSnackbarService(),
+            ensureSystemInfoAsync: _ => Task.FromException(new InvalidOperationException("WMI failure"))
+        );
+
+        await vm.OnNavigatedToAsync();
+
+        Assert.Equal(4, vm.RepairTools.Count);
+        Assert.True(vm.IsWingetAvailable);
+        Assert.Equal("v1.9.25200", vm.WingetVersionDisplay);
+        Assert.Equal(InfoBarSeverity.Informational, vm.StatusSeverity);
+        Assert.Equal("Estado de manutenção atualizado.", vm.StatusMessage);
+    }
+
+    [Fact]
+    public Task InitializeOnceAsync_WhenEnsureSystemInfoCancelled_SkipsProbesAndAwaitsWingetBeforeExit() =>
+        RunInStaThreadAsync(async () =>
+        {
+            var powerProbed = false;
+            var wuProbed = false;
+            var wingetStarted = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously
+            );
+            var wingetFinished = false;
+            var ensureStarted = new TaskCompletionSource(
+                TaskCreationOptions.RunContinuationsAsynchronously
+            );
+
+            var powerService = new SudPowerPlanService(
+                getActiveSchemeId: () =>
+                {
+                    powerProbed = true;
+                    return SudPowerPlanService.BalancedGuid;
+                },
+                listSchemes: () => [(SudPowerPlanService.BalancedGuid, "Balanced")],
+                schemeExists: id => id == SudPowerPlanService.BalancedGuid,
+                getSettingValue: (_, _, _, _) => null,
+                setSetting: (_, _, _, _, _) => OpResult.Success(),
+                setActiveScheme: _ => OpResult.Success(),
+                deleteScheme: _ => OpResult.Success(),
+                duplicateAndRenameScheme: (_, _, _, _) =>
+                    Task.FromResult<(bool, Guid?, string?)>((false, null, "unused")),
+                isLaptop: () => false,
+                logger: NullLogger<SudPowerPlanService>.Instance
+            );
+            var wuService = new WindowsUpdatePolicyService(
+                () =>
+                {
+                    wuProbed = true;
+                    return WindowsEdition.Pro;
+                },
+                () => "Windows Pro (Professional)",
+                RegistryHive.CurrentUser,
+                _wuPolicySubKey,
+                NullLogger<WindowsUpdatePolicyService>.Instance
+            );
+            var wingetService = new WingetCatalogService(
+                async (_, _, ct) =>
+                {
+                    wingetStarted.TrySetResult();
+                    try
+                    {
+                        await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+                    }
+                    catch (OperationCanceledException)
+                    {
+                        await Task.Delay(50, CancellationToken.None);
+                        wingetFinished = true;
+                        throw;
+                    }
+
+                    return (true, 0, "v1.9.25200", string.Empty, null);
+                },
+                NullLogger<WingetCatalogService>.Instance
+            );
+
+            using var vm = CreateViewModel(
+                powerService,
+                CreateRepairHarness().CreateService(),
+                wuService,
+                wingetService,
+                new FakeSnackbarService(),
+                ensureSystemInfoAsync: async ct =>
+                {
+                    ensureStarted.TrySetResult();
+                    await Task.Delay(Timeout.InfiniteTimeSpan, ct);
+                }
+            );
+
+            var navTask = vm.OnNavigatedToAsync();
+            await Task.WhenAll(ensureStarted.Task, wingetStarted.Task)
+                .WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+            vm.OnNavigatedFrom();
+            await navTask.WaitAsync(TimeSpan.FromSeconds(5), TestContext.Current.CancellationToken);
+
+            Assert.True(wingetFinished);
+            Assert.False(powerProbed);
+            Assert.False(wuProbed);
+            Assert.False(vm.IsRefreshing);
+            Assert.Equal(InfoBarSeverity.Informational, vm.StatusSeverity);
+        });
+
+    [Fact]
+    public Task ApplyWuSecurityOnlyCommand_BeforeInitialRefresh_AwaitsEnsureSystemInfoBeforeProbingAndApplying() =>
+        RunInStaThreadAsync(async () =>
+        {
+            var events = new List<string>();
+            var ensureCompleted = false;
+            var currentEdition = WindowsEdition.Unknown;
+            var currentEditionDisplay = "Desconhecido";
+            var snackbar = new FakeSnackbarService();
+            var wuService = new WindowsUpdatePolicyService(
+                () =>
+                {
+                    events.Add($"wu-probe:ensure={ensureCompleted}");
+                    return currentEdition;
+                },
+                () => currentEditionDisplay,
+                RegistryHive.CurrentUser,
+                _wuPolicySubKey,
+                NullLogger<WindowsUpdatePolicyService>.Instance
+            );
+
+            using var vm = CreateViewModel(
+                new FakePowerEnvironment(isLaptop: false).CreateService(),
+                CreateRepairHarness().CreateService(),
+                wuService,
+                new FakeWingetHarness().CreateService(),
+                snackbar,
+                ensureSystemInfoAsync: async _ =>
+                {
+                    events.Add("ensure-start");
+                    await Task.Yield();
+                    currentEdition = WindowsEdition.Pro;
+                    currentEditionDisplay = "Windows Pro (Professional)";
+                    ensureCompleted = true;
+                    events.Add("ensure-end");
+                }
+            );
+
+            await vm.ApplyWuSecurityOnlyCommand.ExecuteAsync(null);
+
+            Assert.True(ensureCompleted);
+            Assert.True(vm.IsWuEditionSupported);
+            Assert.Equal("Windows Pro (Professional)", vm.WindowsEditionDisplay);
+            Assert.Equal("ensure-start", events[0]);
+            Assert.Equal("ensure-end", events[1]);
+            Assert.DoesNotContain("wu-probe:ensure=False", events);
+            Assert.True(
+                events.Count(e => e == "wu-probe:ensure=True") >= 2,
+                $"Expected re-probe and apply edition check after ensureSystemInfoAsync, saw: {string.Join(", ", events)}"
+            );
+            Assert.DoesNotContain(snackbar.Shown, s => s.Title == "Edição Não Suportada");
+        });
+
     private MaintenancePageViewModel CreateViewModel(
         SudPowerPlanService powerPlanService,
         WindowsRepairService repairService,
