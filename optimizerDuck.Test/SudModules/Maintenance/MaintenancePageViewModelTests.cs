@@ -518,13 +518,107 @@ public sealed class MaintenancePageViewModelTests : IDisposable
             Assert.False(vm.HasLiveLog);
         });
 
+    [Fact]
+    public async Task InitializeOnceAsync_AwaitsEnsureSystemInfoBeforeProbingStatus()
+    {
+        var events = new List<string>();
+        var currentEdition = WindowsEdition.Unknown;
+        var currentEditionDisplay = "Desconhecido";
+        var isLaptop = false;
+        var ensureCompleted = false;
+
+        var powerEnv = new FakePowerEnvironment(
+            () =>
+            {
+                events.Add($"power-probe:ensure={ensureCompleted}");
+                return isLaptop;
+            }
+        );
+        var wuService = new WindowsUpdatePolicyService(
+            () =>
+            {
+                events.Add($"wu-probe:ensure={ensureCompleted}");
+                return currentEdition;
+            },
+            () => currentEditionDisplay,
+            RegistryHive.CurrentUser,
+            _wuPolicySubKey,
+            NullLogger<WindowsUpdatePolicyService>.Instance
+        );
+
+        using var vm = CreateViewModel(
+            powerEnv.CreateService(),
+            CreateRepairHarness().CreateService(),
+            wuService,
+            new FakeWingetHarness().CreateService(),
+            new FakeSnackbarService(),
+            ensureSystemInfoAsync: async _ =>
+            {
+                events.Add("ensure-start");
+                await Task.Yield();
+                currentEdition = WindowsEdition.Pro;
+                currentEditionDisplay = "Windows Pro (Professional)";
+                isLaptop = true;
+                ensureCompleted = true;
+                events.Add("ensure-end");
+            }
+        );
+
+        await vm.OnNavigatedToAsync();
+
+        Assert.True(ensureCompleted);
+        Assert.True(vm.IsWuEditionSupported);
+        Assert.Equal("Windows Pro (Professional)", vm.WindowsEditionDisplay);
+        Assert.True(vm.IsLaptopProfile);
+        Assert.Equal("Portátil (AC Máx / DC Poupança)", vm.PowerPlanModeBadge);
+        Assert.Equal("ensure-start", events[0]);
+        Assert.Equal("ensure-end", events[1]);
+        Assert.Contains(events, e => e == "power-probe:ensure=True");
+        Assert.Contains(events, e => e == "wu-probe:ensure=True");
+        Assert.DoesNotContain(events, e => e.EndsWith("ensure=False", StringComparison.Ordinal));
+    }
+
+    [Fact]
+    public Task ApplySudPowerPlanCommand_BeforeInitialRefresh_AwaitsEnsureSystemInfoBeforeApplying() =>
+        RunInStaThreadAsync(async () =>
+        {
+            var isLaptop = false;
+            var powerEnv = new FakePowerEnvironment(() => isLaptop);
+
+            using var vm = CreateViewModel(
+                powerEnv.CreateService(),
+                CreateRepairHarness().CreateService(),
+                CreateWuPolicyService(WindowsEdition.Pro, "Windows Pro (Professional)"),
+                new FakeWingetHarness().CreateService(),
+                new FakeSnackbarService(),
+                ensureSystemInfoAsync: async _ =>
+                {
+                    await Task.Yield();
+                    isLaptop = true;
+                }
+            );
+
+            await vm.ApplySudPowerPlanCommand.ExecuteAsync(null);
+
+            Assert.True(vm.IsSudPowerPlanActive);
+            Assert.True(vm.IsLaptopProfile);
+            Assert.Equal("Portátil (AC Máx / DC Poupança)", vm.PowerPlanModeBadge);
+
+            var status = powerEnv.CreateService().GetStatus(_powerUndoPath);
+            Assert.Equal(0u, status.PcieAspmAc);
+            Assert.Equal(1u, status.PcieAspmDc);
+            Assert.Equal(0u, status.UsbSuspendAc);
+            Assert.Equal(1u, status.UsbSuspendDc);
+        });
+
     private MaintenancePageViewModel CreateViewModel(
         SudPowerPlanService powerPlanService,
         WindowsRepairService repairService,
         WindowsUpdatePolicyService wuPolicyService,
         WingetCatalogService wingetService,
         ISnackbarService snackbar,
-        Func<string, string, string, CancellationToken, Task<bool>>? confirmActionAsync = null
+        Func<string, string, string, CancellationToken, Task<bool>>? confirmActionAsync = null,
+        Func<CancellationToken, Task>? ensureSystemInfoAsync = null
     ) =>
         new(
             powerPlanService,
@@ -535,7 +629,8 @@ public sealed class MaintenancePageViewModelTests : IDisposable
             NullLogger<MaintenancePageViewModel>.Instance,
             confirmActionAsync ?? ((_, _, _, _) => Task.FromResult(false)),
             _powerUndoPath,
-            _wuUndoPath
+            _wuUndoPath,
+            ensureSystemInfoAsync
         );
 
     private WindowsUpdatePolicyService CreateWuPolicyService(
@@ -612,8 +707,11 @@ public sealed class MaintenancePageViewModelTests : IDisposable
         }
     }
 
-    private sealed class FakePowerEnvironment(bool isLaptop)
+    private sealed class FakePowerEnvironment(Func<bool> isLaptop)
     {
+        public FakePowerEnvironment(bool isLaptop)
+            : this(() => isLaptop) { }
+
         private readonly Dictionary<Guid, string> _schemes = new()
         {
             [SudPowerPlanService.BalancedGuid] = "Balanced",
@@ -661,7 +759,7 @@ public sealed class MaintenancePageViewModelTests : IDisposable
                         (true, newId, null)
                     );
                 },
-                isLaptop: () => isLaptop,
+                isLaptop: isLaptop,
                 logger: NullLogger<SudPowerPlanService>.Instance
             );
     }

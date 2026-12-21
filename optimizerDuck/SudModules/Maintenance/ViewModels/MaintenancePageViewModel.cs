@@ -4,6 +4,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using Microsoft.Extensions.Logging;
 using optimizerDuck.Common.Helpers;
+using optimizerDuck.Services.System;
 using optimizerDuck.SudModules.Maintenance.Models;
 using optimizerDuck.SudModules.Maintenance.Services;
 using optimizerDuck.UI.ViewModels;
@@ -38,6 +39,7 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
     private readonly WingetCatalogService _wingetService;
     private readonly ISnackbarService _snackbarService;
     private readonly ILogger<MaintenancePageViewModel> _logger;
+    private readonly Func<CancellationToken, Task> _ensureSystemInfoAsync;
     private readonly Func<string, string, string, CancellationToken, Task<bool>> _confirmActionAsync;
     private readonly string? _powerPlanUndoStorePath;
     private readonly string? _wuPolicyUndoStorePath;
@@ -203,6 +205,7 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
         WindowsRepairService repairService,
         WindowsUpdatePolicyService wuPolicyService,
         WingetCatalogService wingetService,
+        SystemInfoService systemInfoService,
         IContentDialogService contentDialogService,
         ISnackbarService snackbarService,
         ILogger<MaintenancePageViewModel> logger
@@ -230,7 +233,9 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
                 return dialogResult == ContentDialogResult.Primary;
             },
             powerPlanUndoStorePath: null,
-            wuPolicyUndoStorePath: null
+            wuPolicyUndoStorePath: null,
+            ensureSystemInfoAsync: Require(systemInfoService, nameof(systemInfoService))
+                .EnsureSnapshotAsync
         )
     {
         ArgumentNullException.ThrowIfNull(contentDialogService);
@@ -245,7 +250,8 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
         ILogger<MaintenancePageViewModel> logger,
         Func<string, string, string, CancellationToken, Task<bool>>? confirmActionAsync = null,
         string? powerPlanUndoStorePath = null,
-        string? wuPolicyUndoStorePath = null
+        string? wuPolicyUndoStorePath = null,
+        Func<CancellationToken, Task>? ensureSystemInfoAsync = null
     )
     {
         ArgumentNullException.ThrowIfNull(powerPlanService);
@@ -261,6 +267,7 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
         _wingetService = wingetService;
         _snackbarService = snackbarService;
         _logger = logger;
+        _ensureSystemInfoAsync = ensureSystemInfoAsync ?? (_ => Task.CompletedTask);
         _confirmActionAsync = confirmActionAsync ?? ((_, _, _, _) => Task.FromResult(false));
         _powerPlanUndoStorePath = powerPlanUndoStorePath;
         _wuPolicyUndoStorePath = wuPolicyUndoStorePath;
@@ -332,6 +339,8 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
 
         try
         {
+            await EnsureSystemInfoSafelyAsync(token);
+
             var result = await Task.Run(
                 () => _powerPlanService.ApplySudUltimateAsync(_powerPlanUndoStorePath, token),
                 token
@@ -475,23 +484,6 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
             return;
         }
 
-        if (!IsWuEditionSupported)
-        {
-            var refusalMessage = string.IsNullOrWhiteSpace(WuEditionMessage)
-                ? "Esta edição do Windows não suporta políticas de adiamento do Windows Update."
-                : WuEditionMessage;
-            StatusSeverity = InfoBarSeverity.Warning;
-            StatusMessage = refusalMessage;
-            ShowSnackbar(
-                "Edição Não Suportada",
-                refusalMessage,
-                ControlAppearance.Caution,
-                SymbolRegular.Warning24,
-                TimeSpan.FromSeconds(6)
-            );
-            return;
-        }
-
         using var operation = BeginOperation(isReadOnly: false);
         if (operation is null)
         {
@@ -505,6 +497,33 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
 
         try
         {
+            await EnsureSystemInfoSafelyAsync(token);
+
+            if (!IsWuEditionSupported)
+            {
+                var status = await Task.Run(
+                    () => _wuPolicyService.GetStatus(_wuPolicyUndoStorePath),
+                    token
+                );
+                ApplyWuPolicyStatus(status);
+                if (!status.IsEditionSupported)
+                {
+                    var refusalMessage = string.IsNullOrWhiteSpace(WuEditionMessage)
+                        ? "Esta edição do Windows não suporta políticas de adiamento do Windows Update."
+                        : WuEditionMessage;
+                    StatusSeverity = InfoBarSeverity.Warning;
+                    StatusMessage = refusalMessage;
+                    ShowSnackbar(
+                        "Edição Não Suportada",
+                        refusalMessage,
+                        ControlAppearance.Caution,
+                        SymbolRegular.Warning24,
+                        TimeSpan.FromSeconds(6)
+                    );
+                    return;
+                }
+            }
+
             var result = await Task.Run(
                 () => _wuPolicyService.ApplySecurityOnlyPolicy(_wuPolicyUndoStorePath),
                 token
@@ -1011,16 +1030,34 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
 
         try
         {
+            var wingetTask = Task.Run(
+                () => _wingetService.CheckAvailabilityAsync(token),
+                token
+            );
+
+            try
+            {
+                await EnsureSystemInfoSafelyAsync(token);
+                token.ThrowIfCancellationRequested();
+            }
+            catch
+            {
+                _ = wingetTask.ContinueWith(
+                    static t => _ = t.Exception,
+                    CancellationToken.None,
+                    TaskContinuationOptions.OnlyOnFaulted
+                        | TaskContinuationOptions.ExecuteSynchronously,
+                    TaskScheduler.Default
+                );
+                throw;
+            }
+
             var powerTask = Task.Run(
                 () => _powerPlanService.GetStatus(_powerPlanUndoStorePath),
                 token
             );
             var wuTask = Task.Run(
                 () => _wuPolicyService.GetStatus(_wuPolicyUndoStorePath),
-                token
-            );
-            var wingetTask = Task.Run(
-                () => _wingetService.CheckAvailabilityAsync(token),
                 token
             );
 
@@ -1338,6 +1375,32 @@ public sealed partial class MaintenancePageViewModel : ViewModel, IDisposable
     )
     {
         _snackbarService.Show(title, message, appearance, new SymbolIcon(icon), timeout);
+    }
+
+    private async Task EnsureSystemInfoSafelyAsync(CancellationToken cancellationToken)
+    {
+        try
+        {
+            await _ensureSystemInfoAsync(cancellationToken).ConfigureAwait(false);
+        }
+        catch (OperationCanceledException) when (cancellationToken.IsCancellationRequested)
+        {
+            throw;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(
+                ex,
+                "Failed to ensure SystemInfo snapshot before reading maintenance state; continuing with cached snapshot."
+            );
+        }
+    }
+
+    private static T Require<T>(T value, string paramName)
+        where T : class
+    {
+        ArgumentNullException.ThrowIfNull(value, paramName);
+        return value;
     }
 
     private sealed class ActiveOperation(CancellationTokenSource source, CancellationToken token)

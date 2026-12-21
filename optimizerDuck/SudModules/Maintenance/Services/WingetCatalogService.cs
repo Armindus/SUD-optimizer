@@ -23,6 +23,7 @@ public sealed partial class WingetCatalogService
     private const int ExitCodePackageAlreadyInstalled = unchecked((int)0x8A150061);
 
     private static readonly TimeSpan AvailabilityTimeout = TimeSpan.FromSeconds(10);
+    private static readonly TimeSpan StreamDrainTimeout = TimeSpan.FromSeconds(4);
 
     private static readonly HashSet<string> UnknownVersionTokens = new(
         StringComparer.OrdinalIgnoreCase
@@ -681,8 +682,15 @@ public sealed partial class WingetCatalogService
                 stderrTask = ReadStreamAsync(process.StandardError, progress, cancellationToken);
 
                 await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-                var outputs = await Task.WhenAll(stdoutTask, stderrTask).ConfigureAwait(false);
-                return (true, process.ExitCode, outputs[0], outputs[1], null);
+                await DrainStreamTasksAsync(stdoutTask, stderrTask, StreamDrainTimeout)
+                    .ConfigureAwait(false);
+                var stdOut = stdoutTask.IsCompletedSuccessfully
+                    ? stdoutTask.Result
+                    : string.Empty;
+                var stdErr = stderrTask.IsCompletedSuccessfully
+                    ? stderrTask.Result
+                    : string.Empty;
+                return (true, process.ExitCode, stdOut, stdErr, null);
             }
             catch (OperationCanceledException)
             {
@@ -758,13 +766,64 @@ public sealed partial class WingetCatalogService
         }
     }
 
-    private static async Task ObserveStreamTasksAsync(Task? stdoutTask, Task? stderrTask)
+    internal static async Task DrainStreamTasksAsync(
+        Task? stdoutTask,
+        Task? stderrTask,
+        TimeSpan drainTimeout
+    )
     {
+        var pending = new List<Task>(2);
         if (stdoutTask is not null)
-            await stdoutTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-
+            pending.Add(stdoutTask);
         if (stderrTask is not null)
-            await stderrTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            pending.Add(stderrTask);
+
+        if (pending.Count == 0)
+            return;
+
+        try
+        {
+            await Task.WhenAll(pending).WaitAsync(drainTimeout).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+            when (ex is TimeoutException
+                or OperationCanceledException
+                or IOException
+                or ObjectDisposedException
+            )
+        {
+            // Best-effort bounded drain: detached child installers may keep inherited pipes open.
+        }
+        finally
+        {
+            ObservePendingTaskFaults(stdoutTask);
+            ObservePendingTaskFaults(stderrTask);
+        }
+    }
+
+    private static Task ObserveStreamTasksAsync(Task? stdoutTask, Task? stderrTask) =>
+        DrainStreamTasksAsync(stdoutTask, stderrTask, StreamDrainTimeout);
+
+    private static void ObservePendingTaskFaults(Task? task)
+    {
+        if (task is null)
+            return;
+
+        if (task.IsFaulted)
+        {
+            _ = task.Exception;
+            return;
+        }
+
+        if (!task.IsCompleted)
+        {
+            _ = task.ContinueWith(
+                static t => _ = t.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default
+            );
+        }
     }
 
     private static string NormalizeTableLine(string rawLine)

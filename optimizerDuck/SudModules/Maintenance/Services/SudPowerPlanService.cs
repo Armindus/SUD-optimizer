@@ -359,9 +359,14 @@ public sealed partial class SudPowerPlanService
                 DateTimeOffset.UtcNow
             );
 
+            bool persistedUndo;
             try
             {
-                PersistUndoFirstWriteWins(storePath, candidateUndo, createdInThisCall);
+                persistedUndo = PersistUndoFirstWriteWins(
+                    storePath,
+                    candidateUndo,
+                    createdInThisCall
+                );
             }
             catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
             {
@@ -386,10 +391,13 @@ public sealed partial class SudPowerPlanService
                 skippedSettings.Count > 0
                     ? $" Não suportados/ocultos neste hardware: {string.Join(", ", skippedSettings)}."
                     : string.Empty;
+            var baselineNote = persistedUndo
+                ? string.Empty
+                : " As definições foram reaplicadas, mas não existia um plano anterior válido para guardar como reversão.";
 
             return new MaintenanceActionResult(
                 true,
-                $"Plano '{SchemeDisplayName}' {actionLabel} (perfil {profileLabel}).{details}{skipped}"
+                $"Plano '{SchemeDisplayName}' {actionLabel} (perfil {profileLabel}).{details}{skipped}{baselineNote}"
             );
         }
         finally
@@ -697,7 +705,7 @@ public sealed partial class SudPowerPlanService
         }
     }
 
-    private static void PersistUndoFirstWriteWins(
+    private static bool PersistUndoFirstWriteWins(
         string storePath,
         SudPowerPlanUndoState candidate,
         bool createdInThisCall
@@ -709,7 +717,7 @@ public sealed partial class SudPowerPlanService
             if (existing.Kind == UndoReadKind.Valid)
             {
                 if (!createdInThisCall)
-                    return;
+                    return true;
 
                 var updated = existing.State! with
                 {
@@ -717,7 +725,7 @@ public sealed partial class SudPowerPlanService
                     CreatedBySud = true,
                 };
                 WriteUndoUnsafe(storePath, updated);
-                return;
+                return true;
             }
 
             if (existing.Kind == UndoReadKind.Unreadable)
@@ -728,7 +736,12 @@ public sealed partial class SudPowerPlanService
             if (existing.Kind == UndoReadKind.Corrupt)
                 PreserveCorruptStoreBackupUnsafe(storePath);
 
+            // Avoid storing a placebo self-referential baseline when SUD Ultimate was already active.
+            if (candidate.PreviousActiveSchemeId == candidate.SudSchemeId)
+                return false;
+
             WriteUndoUnsafe(storePath, candidate);
+            return true;
         }
     }
 

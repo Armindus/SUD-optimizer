@@ -428,6 +428,73 @@ public sealed class WindowsRepairServiceTests
         Assert.Equal(stateAfter1056 == serviceStopPending ? 2 : 1, startCalls);
     }
 
+    [Fact]
+    public async Task RunAsync_ResetWindowsUpdate_WhenServiceRestartFails_ReportsFailureKeepsRequiresRestartAndNamesService()
+    {
+        var harness = new RepairHarness
+        {
+            StartHandler = (serviceName, _) =>
+                string.Equals(serviceName, "wuauserv", StringComparison.OrdinalIgnoreCase)
+                    ? Task.FromResult<(bool Succeeded, string? Error)>((false, "SCM denied"))
+                    : Task.FromResult<(bool Succeeded, string? Error)>((true, null)),
+        };
+        var service = harness.CreateService();
+
+        var result = await service.RunAsync(
+            WindowsRepairOperation.ResetWindowsUpdate,
+            progress: null,
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.False(result.Succeeded);
+        Assert.False(result.WasCancelled);
+        Assert.True(result.RequiresRestart);
+        Assert.Equal(["msiserver", "cryptsvc", "bits", "wuauserv"], harness.StartedServices);
+        Assert.Contains("wuauserv", result.Summary, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task RunAsync_ResetWindowsUpdate_WhenProgressThrowsDuringRestart_StillRestartsAllServices()
+    {
+        var harness = new RepairHarness();
+        var service = harness.CreateService();
+        var progress = new SyncProgress(message =>
+        {
+            if (message.Contains("reiniciar serviço", StringComparison.OrdinalIgnoreCase))
+                throw new InvalidOperationException("Simulated UI progress failure");
+        });
+
+        var result = await service.RunAsync(
+            WindowsRepairOperation.ResetWindowsUpdate,
+            progress,
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.True(result.Succeeded, result.Summary);
+        Assert.True(result.RequiresRestart);
+        Assert.Equal(["msiserver", "cryptsvc", "bits", "wuauserv"], harness.StartedServices);
+    }
+
+    [Fact]
+    public async Task DrainStreamTasksAsync_WhenStreamNeverCompletes_ReturnsPromptlyWithoutThrowing()
+    {
+        var neverCompleting = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+
+        var exception = await Record.ExceptionAsync(() =>
+            WindowsRepairService
+                .DrainStreamTasksAsync(
+                    Task.CompletedTask,
+                    neverCompleting.Task,
+                    TimeSpan.FromMilliseconds(50)
+                )
+                .WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken)
+        );
+
+        Assert.Null(exception);
+    }
+
     private sealed class SyncProgress(Action<string> onReport) : IProgress<string>
     {
         public void Report(string value) => onReport(value);

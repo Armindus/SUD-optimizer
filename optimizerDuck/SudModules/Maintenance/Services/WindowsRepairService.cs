@@ -20,6 +20,7 @@ public sealed partial class WindowsRepairService
 
     private static readonly TimeSpan ServiceOperationTimeout = TimeSpan.FromSeconds(15);
     private static readonly TimeSpan ServicePollInterval = TimeSpan.FromMilliseconds(250);
+    private static readonly TimeSpan StreamDrainTimeout = TimeSpan.FromSeconds(4);
 
     private static readonly string[] WindowsUpdateServices =
     [
@@ -482,7 +483,7 @@ public sealed partial class WindowsRepairService
             for (var i = servicesToRestart.Count - 1; i >= 0; i--)
             {
                 var serviceName = servicesToRestart[i];
-                progress.Report($"A reiniciar serviço '{serviceName}'...");
+                TryReportProgress(progress, $"A reiniciar serviço '{serviceName}'...");
 
                 try
                 {
@@ -493,14 +494,14 @@ public sealed partial class WindowsRepairService
                         .ConfigureAwait(false);
                     if (started)
                     {
-                        progress.Report($"Serviço '{serviceName}' reiniciado.");
+                        TryReportProgress(progress, $"Serviço '{serviceName}' reiniciado.");
                     }
                     else
                     {
                         restartFailures.Add(serviceName);
                         var warning =
                             $"Aviso: falha ao reiniciar o serviço '{serviceName}': {startError ?? "erro desconhecido"}";
-                        progress.Report(warning);
+                        TryReportProgress(progress, warning);
                         _logger.LogWarning(
                             "Failed to restart Windows Update service {ServiceName}: {Error}",
                             serviceName,
@@ -513,7 +514,7 @@ public sealed partial class WindowsRepairService
                     restartFailures.Add(serviceName);
                     var warning =
                         $"Aviso: exceção ao reiniciar o serviço '{serviceName}': {ex.Message}";
-                    progress.Report(warning);
+                    TryReportProgress(progress, warning);
                     _logger.LogWarning(
                         ex,
                         "Exception restarting Windows Update service {ServiceName}",
@@ -524,10 +525,29 @@ public sealed partial class WindowsRepairService
         }
 
         if (succeeded && restartFailures.Count > 0)
-            summary +=
-                $" Aviso: não foi possível reiniciar: {string.Join(", ", restartFailures)}.";
+        {
+            succeeded = false;
+            summary =
+                $"As pastas do Windows Update foram renomeadas, mas falhou o reinício dos serviços: {string.Join(", ", restartFailures)}. Recomenda-se reiniciar o computador.";
+            TryReportProgress(progress, summary);
+        }
 
         return new RepairOutcome(succeeded, wasCancelled, requiresRestart, summary);
+    }
+
+    private void TryReportProgress(IProgress<string>? progress, string message)
+    {
+        if (progress is null)
+            return;
+
+        try
+        {
+            progress.Report(message);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogWarning(ex, "Failed to report repair progress message.");
+        }
     }
 
     private static string[] SnapshotLogs(Lock logLock, List<string> logLines)
@@ -613,7 +633,8 @@ public sealed partial class WindowsRepairService
                 );
 
                 await process.WaitForExitAsync(cancellationToken).ConfigureAwait(false);
-                await Task.WhenAll(stdoutTask, stderrTask).ConfigureAwait(false);
+                await DrainStreamTasksAsync(stdoutTask, stderrTask, StreamDrainTimeout)
+                    .ConfigureAwait(false);
                 return process.ExitCode;
             }
             catch (OperationCanceledException)
@@ -659,13 +680,64 @@ public sealed partial class WindowsRepairService
         }
     }
 
-    private static async Task ObserveStreamTasksAsync(Task? stdoutTask, Task? stderrTask)
+    internal static async Task DrainStreamTasksAsync(
+        Task? stdoutTask,
+        Task? stderrTask,
+        TimeSpan drainTimeout
+    )
     {
+        var pending = new List<Task>(2);
         if (stdoutTask is not null)
-            await stdoutTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
-
+            pending.Add(stdoutTask);
         if (stderrTask is not null)
-            await stderrTask.ConfigureAwait(ConfigureAwaitOptions.SuppressThrowing);
+            pending.Add(stderrTask);
+
+        if (pending.Count == 0)
+            return;
+
+        try
+        {
+            await Task.WhenAll(pending).WaitAsync(drainTimeout).ConfigureAwait(false);
+        }
+        catch (Exception ex)
+            when (ex is TimeoutException
+                or OperationCanceledException
+                or IOException
+                or ObjectDisposedException
+            )
+        {
+            // Best-effort bounded drain: detached child processes may keep inherited pipes open.
+        }
+        finally
+        {
+            ObservePendingTaskFaults(stdoutTask);
+            ObservePendingTaskFaults(stderrTask);
+        }
+    }
+
+    private static Task ObserveStreamTasksAsync(Task? stdoutTask, Task? stderrTask) =>
+        DrainStreamTasksAsync(stdoutTask, stderrTask, StreamDrainTimeout);
+
+    private static void ObservePendingTaskFaults(Task? task)
+    {
+        if (task is null)
+            return;
+
+        if (task.IsFaulted)
+        {
+            _ = task.Exception;
+            return;
+        }
+
+        if (!task.IsCompleted)
+        {
+            _ = task.ContinueWith(
+                static t => _ = t.Exception,
+                CancellationToken.None,
+                TaskContinuationOptions.OnlyOnFaulted | TaskContinuationOptions.ExecuteSynchronously,
+                TaskScheduler.Default
+            );
+        }
     }
 
     private static async Task<(

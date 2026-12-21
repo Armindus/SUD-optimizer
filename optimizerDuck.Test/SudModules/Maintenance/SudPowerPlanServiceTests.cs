@@ -315,6 +315,56 @@ public sealed class SudPowerPlanServiceTests : IDisposable
     }
 
     [Fact]
+    public async Task ApplySudUltimateAsync_WhenSudAlreadyActiveAndUndoMissing_DoesNotPersistSelfReferentialUndo()
+    {
+        var env = new FakePowerEnvironment(isLaptop: false);
+        var sudSchemeId = Guid.Parse("77777777-8888-9999-aaaa-bbbbbbbbbbbb");
+        env.Schemes[sudSchemeId] = SudPowerPlanService.SchemeDisplayName;
+        env.ActiveSchemeId = sudSchemeId;
+        var service = env.CreateService();
+
+        var result = await service.ApplySudUltimateAsync(
+            _undoStorePath,
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.True(result.Succeeded, result.Message);
+        Assert.False(File.Exists(_undoStorePath));
+        Assert.False(service.GetStatus(_undoStorePath).HasUndoBaseline);
+        Assert.Contains("reaplicad", result.Message, StringComparison.OrdinalIgnoreCase);
+        Assert.Contains("reversão", result.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
+    public async Task ApplySudUltimateAsync_WhenSudAlreadyActiveAndUndoCorrupt_BacksUpCorruptFileAndSkipsSelfReferentialWrite()
+    {
+        const string corruptContent = "{ corrupt-json ";
+        File.WriteAllText(
+            _undoStorePath,
+            corruptContent,
+            new UTF8Encoding(encoderShouldEmitUTF8Identifier: false)
+        );
+        var env = new FakePowerEnvironment(isLaptop: false);
+        var sudSchemeId = Guid.Parse("77777777-8888-9999-aaaa-bbbbbbbbbbbb");
+        env.Schemes[sudSchemeId] = SudPowerPlanService.SchemeDisplayName;
+        env.ActiveSchemeId = sudSchemeId;
+        var service = env.CreateService();
+
+        var result = await service.ApplySudUltimateAsync(
+            _undoStorePath,
+            TestContext.Current.CancellationToken
+        );
+
+        Assert.True(result.Succeeded, result.Message);
+        var backups = Directory.GetFiles(_tempDir, "sud-powerplan-undo.json.corrupt-*.bak");
+        var backupFile = Assert.Single(backups);
+        Assert.Equal(corruptContent, File.ReadAllText(backupFile, Encoding.UTF8));
+        Assert.Equal(corruptContent, File.ReadAllText(_undoStorePath, Encoding.UTF8));
+        Assert.False(service.GetStatus(_undoStorePath).HasUndoBaseline);
+        Assert.Contains("reaplicad", result.Message, StringComparison.OrdinalIgnoreCase);
+    }
+
+    [Fact]
     public async Task RevertSudUltimateAsync_WhenUndoJsonCorrupt_FailsGracefullyWithoutDeletingFile()
     {
         const string corruptContent = "{ not-valid-json ";

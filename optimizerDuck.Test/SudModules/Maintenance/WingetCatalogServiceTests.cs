@@ -452,6 +452,26 @@ public sealed class WingetCatalogServiceTests
         );
     }
 
+    [Fact]
+    public async Task DrainStreamTasksAsync_WhenStreamNeverCompletes_ReturnsPromptlyWithoutThrowing()
+    {
+        var neverCompleting = new TaskCompletionSource(
+            TaskCreationOptions.RunContinuationsAsynchronously
+        );
+
+        var exception = await Record.ExceptionAsync(() =>
+            WingetCatalogService
+                .DrainStreamTasksAsync(
+                    Task.CompletedTask,
+                    neverCompleting.Task,
+                    TimeSpan.FromMilliseconds(50)
+                )
+                .WaitAsync(TimeSpan.FromSeconds(2), TestContext.Current.CancellationToken)
+        );
+
+        Assert.Null(exception);
+    }
+
     private sealed class SyncProgress(Action<string> onReport) : IProgress<string>
     {
         public void Report(string value) => onReport(value);
